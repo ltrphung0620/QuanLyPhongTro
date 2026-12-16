@@ -181,6 +181,10 @@
   background-color: rgba(239, 68, 68, 0.08) !important;
 }
 
+.invoice-table-scroll {
+  overflow-x: auto;
+}
+
 /* Compact padding and font size for Invoices Page Table to fit laptop viewports */
 .invoices-page-table th,
 .invoices-page-table td {
@@ -207,7 +211,6 @@
   vertical-align: middle;
 }
 
-/* Premium styling for "Thu tiền" button */
 .invoice-list-total {
   display: flex;
   justify-content: space-between;

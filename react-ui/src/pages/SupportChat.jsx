@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Headphones,
@@ -122,8 +122,14 @@ export default function SupportChat() {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [showMobileChat, setShowMobileChat] = useState(!isSuperAdmin)
-  const messagesEndRef = useRef(null)
+  const messageAreaRef = useRef(null)
   const imageInputRef = useRef(null)
+
+  const latestMessageId = messages.at(-1)?.supportMessageId
+  useLayoutEffect(() => {
+    const messageArea = messageAreaRef.current
+    messageArea?.scrollTo({ top: messageArea.scrollHeight, behavior: 'smooth' })
+  }, [latestMessageId, showMobileChat])
 
   const loadConversations = useCallback(async (keepSelection = true) => {
     if (!isSuperAdmin) return
@@ -164,7 +170,7 @@ export default function SupportChat() {
     return () => { active = false }
   }, [isSuperAdmin, loadConversations])
 
-  const loadMessages = useCallback(async (conversationId, scrollToBottom = true) => {
+  const loadMessages = useCallback(async (conversationId) => {
     if (!conversationId) return
     setLoadingMessages(true)
     try {
@@ -178,9 +184,6 @@ export default function SupportChat() {
             ? { ...item, unreadCount: 0 }
             : item
         ))
-      }
-      if (scrollToBottom) {
-        requestAnimationFrame(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }))
       }
     } catch (err) {
       setError(err.message || 'Không thể tải tin nhắn.')
@@ -264,7 +267,6 @@ export default function SupportChat() {
         ? current
         : [...current, message])
       if (isSuperAdmin) loadConversations(true)
-      requestAnimationFrame(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }))
     } catch (err) {
       setDraft(content)
       setSelectedImage(selectedImage)
@@ -383,7 +385,7 @@ export default function SupportChat() {
                 <div className="support-private-label"><Headphones size={15} /> Hội thoại riêng tư</div>
               </header>
 
-              <div className="support-message-area">
+              <div className="support-message-area" ref={messageAreaRef}>
                 {hasMore && (
                   <button className="support-load-more" onClick={loadOlderMessages} disabled={loadingOlder}>
                     {loadingOlder ? 'Đang tải...' : 'Xem tin nhắn cũ hơn'}
@@ -427,7 +429,6 @@ export default function SupportChat() {
                     </div>
                   )
                 })}
-                <div ref={messagesEndRef} />
               </div>
 
               <footer className="support-composer">
