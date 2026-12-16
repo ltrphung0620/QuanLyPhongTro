@@ -583,135 +583,137 @@ export default function Invoices() {
             </div>
           ) : (
             <div className="table-container">
-              <table className="custom-table invoices-page-table">
-                <thead>
-                  <tr>
-                    <th>Phòng</th>
-                    <th>Người thuê</th>
-                    <th>Tiền phòng</th>
-                    <th>Tiền điện (kWh)</th>
-                    <th>Nước & DV khác</th>
-                    <th>Giảm giá/Công nợ</th>
-                    <th>Tổng cộng</th>
-                    <th>Trạng thái</th>
-                    <th style={{ textAlign: 'right' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredInvoices.map((inv) => (
-                    <tr key={inv.invoiceId}>
-                      <td>
-                        <strong>{inv.roomCode}</strong>
-                        {inv.invoiceType === 'end' && <span className="type-badge-mini" style={{ marginLeft: '4px' }}>Quyết toán</span>}
-                      </td>
-                      <td>
-                        <span className="invoice-tenant-name">{inv.tenantName || '—'}</span>
-                      </td>
-                      <td>{dinhDangTien(inv.roomFee)}</td>
-                      <td>
-                        <div className="details-cell-mini">
-                          <span>{dinhDangTien(inv.electricityFee)}</span>
-                          {inv.consumedUnits !== null && (
-                            <span className="subtext" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              {inv.consumedUnits} kWh ({inv.previousReading}→{inv.currentReading})
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td>{dinhDangTien(inv.waterFee + inv.trashFee + inv.extraFee)}</td>
-                      <td>
-                        <div className="details-cell-mini">
-                          {inv.discountAmount > 0 && <span className="text-success">Giảm: -{dinhDangTien(inv.discountAmount)}</span>}
-                          {inv.debtAmount > 0 && <span className="text-danger">Nợ cũ: +{dinhDangTien(inv.debtAmount)}</span>}
-                          {inv.depositDebtAmount > 0 && <span className="text-danger">Nợ cọc: +{dinhDangTien(inv.depositDebtAmount)}</span>}
-                          {inv.discountAmount === 0 && inv.debtAmount === 0 && inv.depositDebtAmount === 0 && <span className="text-muted">—</span>}
-                        </div>
-                      </td>
-                      <td>
-                        <strong>{dinhDangTien(inv.totalAmount)}</strong>
-                      </td>
-                      <td>
-                        {(() => {
-                          const summary = getPaymentSummary(inv, inv.paidAmount ?? inv.totalAmount)
-                          const isPartialPayment = (inv.status || '').toLowerCase() === 'paid' && summary.paid > 0 && summary.remaining > 0
-
-                          return (
-                            <div className="invoice-payment-status">
-                              <span className={`status-badge ${isPartialPayment ? 'status-badge--partial-payment' : layBadgeClass(inv.status)}`}>
-                                {isPartialPayment ? `Đã thu ${dinhDangTien(summary.paid)}/${dinhDangTien(summary.total)}` : layTenTrangThai(inv.status)}
+              <div className="invoice-table-scroll">
+                <table className="custom-table invoices-page-table">
+                  <thead>
+                    <tr>
+                      <th>Phòng</th>
+                      <th>Người thuê</th>
+                      <th>Tiền phòng</th>
+                      <th>Tiền điện (kWh)</th>
+                      <th>Nước & DV khác</th>
+                      <th>Giảm giá/Công nợ</th>
+                      <th>Tổng cộng</th>
+                      <th>Trạng thái</th>
+                      <th style={{ textAlign: 'right' }}>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredInvoices.map((inv) => (
+                      <tr key={inv.invoiceId}>
+                        <td>
+                          <strong>{inv.roomCode}</strong>
+                          {inv.invoiceType === 'end' && <span className="type-badge-mini" style={{ marginLeft: '4px' }}>Quyết toán</span>}
+                        </td>
+                        <td>
+                          <span className="invoice-tenant-name">{inv.tenantName || '—'}</span>
+                        </td>
+                        <td>{dinhDangTien(inv.roomFee)}</td>
+                        <td>
+                          <div className="details-cell-mini">
+                            <span>{dinhDangTien(inv.electricityFee)}</span>
+                            {inv.consumedUnits !== null && (
+                              <span className="subtext" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                {inv.consumedUnits} kWh ({inv.previousReading}→{inv.currentReading})
                               </span>
-                              {isPartialPayment && (
-                                <span className="invoice-payment-shortfall">
-                                  Thiếu {dinhDangTien(summary.remaining)} được cộng dồn vào tháng {getNextBillingMonth(inv.billingMonth)}
+                            )}
+                          </div>
+                        </td>
+                        <td>{dinhDangTien(inv.waterFee + inv.trashFee + inv.extraFee)}</td>
+                        <td>
+                          <div className="details-cell-mini">
+                            {inv.discountAmount > 0 && <span className="text-success">Giảm: -{dinhDangTien(inv.discountAmount)}</span>}
+                            {inv.debtAmount > 0 && <span className="text-danger">Nợ cũ: +{dinhDangTien(inv.debtAmount)}</span>}
+                            {inv.depositDebtAmount > 0 && <span className="text-danger">Nợ cọc: +{dinhDangTien(inv.depositDebtAmount)}</span>}
+                            {inv.discountAmount === 0 && inv.debtAmount === 0 && inv.depositDebtAmount === 0 && <span className="text-muted">—</span>}
+                          </div>
+                        </td>
+                        <td>
+                          <strong>{dinhDangTien(inv.totalAmount)}</strong>
+                        </td>
+                        <td>
+                          {(() => {
+                            const summary = getPaymentSummary(inv, inv.paidAmount ?? inv.totalAmount)
+                            const isPartialPayment = (inv.status || '').toLowerCase() === 'paid' && summary.paid > 0 && summary.remaining > 0
+
+                            return (
+                              <div className="invoice-payment-status">
+                                <span className={`status-badge ${isPartialPayment ? 'status-badge--partial-payment' : layBadgeClass(inv.status)}`}>
+                                  {isPartialPayment ? `Đã thu ${dinhDangTien(summary.paid)}/${dinhDangTien(summary.total)}` : layTenTrangThai(inv.status)}
                                 </span>
-                              )}
-                            </div>
-                          )
-                        })()}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div className="invoice-actions-flex" style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end', alignItems: 'center' }}>
-                          {(inv.status || '').toLowerCase() === 'unpaid' ? (
-                            <button 
-                              className="btn btn-success btn-xs btn-collect-money"
-                              onClick={() => handleOpenPay(inv)}
-                            >
-                              <DollarSign size={13} />
-                              <span>Thu tiền</span>
-                            </button>
-                          ) : (
-                            <button 
-                              className="btn btn-secondary btn-xs btn-cancel-collect"
-                              onClick={() => handleMarkUnpaid(inv.invoiceId)}
-                              title="Hủy thanh toán"
-                            >
-                              <span>Hủy thu</span>
-                            </button>
-                          )}
+                                {isPartialPayment && (
+                                  <span className="invoice-payment-shortfall">
+                                    Thiếu {dinhDangTien(summary.remaining)} được cộng dồn vào tháng {getNextBillingMonth(inv.billingMonth)}
+                                  </span>
+                                )}
+                              </div>
+                            )
+                          })()}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div className="invoice-actions-flex" style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end', alignItems: 'center' }}>
+                            {(inv.status || '').toLowerCase() === 'unpaid' ? (
+                              <button
+                                className="btn btn-success btn-xs btn-collect-money"
+                                onClick={() => handleOpenPay(inv)}
+                              >
+                                <DollarSign size={13} />
+                                <span>Thu tiền</span>
+                              </button>
+                            ) : (
+                              <button
+                                className="btn btn-secondary btn-xs btn-cancel-collect"
+                                onClick={() => handleMarkUnpaid(inv.invoiceId)}
+                                title="Hủy thanh toán"
+                              >
+                                <span>Hủy thu</span>
+                              </button>
+                            )}
 
-                          <button 
-                            className="btn-card-edit"
-                            onClick={() => handleDownloadImage(inv.invoiceId, inv.roomCode)}
-                            title="Tải ảnh hóa đơn"
-                            style={{ width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <Download size={14} />
-                          </button>
-
-                          {(inv.status || '').toLowerCase() === 'unpaid' && (
-                            <button 
+                            <button
                               className="btn-card-edit"
-                              onClick={() => handleOpenEditModal(inv)}
-                              title="Chỉnh sửa hóa đơn"
+                              onClick={() => handleDownloadImage(inv.invoiceId, inv.roomCode)}
+                              title="Tải ảnh hóa đơn"
                               style={{ width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                             >
-                              <Edit3 size={14} />
+                              <Download size={14} />
                             </button>
-                          )}
 
-                          <button 
-                            className="btn-card-edit"
-                            onClick={() => handleOpenDetail(inv)}
-                            title="Xem chi tiết hóa đơn"
-                            style={{ width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <Eye size={14} />
-                          </button>
+                            {(inv.status || '').toLowerCase() === 'unpaid' && (
+                              <button
+                                className="btn-card-edit"
+                                onClick={() => handleOpenEditModal(inv)}
+                                title="Chỉnh sửa hóa đơn"
+                                style={{ width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                            )}
 
-                          <button 
-                            className="btn-card-edit btn-danger-icon"
-                            onClick={() => handleDeleteInvoice(inv.invoiceId)}
-                            title="Xóa hóa đơn"
-                            style={{ width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                            <button
+                              className="btn-card-edit"
+                              onClick={() => handleOpenDetail(inv)}
+                              title="Xem chi tiết hóa đơn"
+                              style={{ width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              <Eye size={14} />
+                            </button>
+
+                            <button
+                              className="btn-card-edit btn-danger-icon"
+                              onClick={() => handleDeleteInvoice(inv.invoiceId)}
+                              title="Xóa hóa đơn"
+                              style={{ width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div className="invoice-list-total">
                 <div>
                   <span className="invoice-list-total__label">Tổng tiền hóa đơn tháng này</span>
