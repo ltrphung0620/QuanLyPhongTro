@@ -11,6 +11,7 @@ namespace NhaTro.Services
         private readonly ITransactionRepository _transactionRepository;
         private readonly IInvoiceRepository _invoiceRepository;
         private readonly IRoomRepository _roomRepository;
+        private readonly ICurrentUserService _currentUser;
 
         private static readonly HashSet<string> AllowedDirections = new() { "income", "expense" };
         private static readonly HashSet<string> AllowedCategories = new() { "operating", "other" };
@@ -18,11 +19,13 @@ namespace NhaTro.Services
         public TransactionService(
             ITransactionRepository transactionRepository,
             IInvoiceRepository invoiceRepository,
-            IRoomRepository roomRepository)
+            IRoomRepository roomRepository,
+            ICurrentUserService currentUser)
         {
             _transactionRepository = transactionRepository;
             _invoiceRepository = invoiceRepository;
             _roomRepository = roomRepository;
+            _currentUser = currentUser;
         }
 
         public async Task<List<TransactionDto>> GetAllAsync(DateOnly? month = null, string? type = null)
@@ -47,6 +50,7 @@ namespace NhaTro.Services
             ValidateDirection(dto.TransactionDirection);
             ValidateCategory(dto.Category);
 
+            var fixedExpense = await ResolveFixedExpenseAsync(dto);
             var room = await GetValidatedRelatedRoomAsync(dto.RelatedRoomId);
             var relatedInvoiceId = await ResolveRelatedInvoiceIdAsync(room?.RoomId, dto.TransactionDate);
 
@@ -54,7 +58,9 @@ namespace NhaTro.Services
             {
                 TransactionDirection = dto.TransactionDirection.Trim().ToLowerInvariant(),
                 Category = dto.Category.Trim().ToLowerInvariant(),
-                ItemName = string.IsNullOrWhiteSpace(dto.ItemName) ? null : dto.ItemName.Trim(),
+                ItemName = fixedExpense?.Name ?? (string.IsNullOrWhiteSpace(dto.ItemName) ? null : dto.ItemName.Trim()),
+                FixedExpense = fixedExpense,
+                OrganizationId = fixedExpense?.OrganizationId ?? 0,
                 Amount = dto.Amount,
                 TransactionDate = dto.TransactionDate,
                 Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
@@ -82,13 +88,21 @@ namespace NhaTro.Services
                 return null;
             }
 
+            if (transaction.FixedExpenseId.HasValue)
+            {
+                ValidateFixedExpenseTransaction(dto.TransactionDirection, dto.Category, dto.RelatedRoomId);
+            }
+
             var room = await GetValidatedRelatedRoomAsync(dto.RelatedRoomId);
             var relatedInvoiceId = await ResolveRelatedInvoiceIdAsync(room?.RoomId, dto.TransactionDate);
             var previousRelatedInvoiceId = transaction.RelatedInvoiceId;
 
             transaction.TransactionDirection = dto.TransactionDirection.Trim().ToLowerInvariant();
             transaction.Category = dto.Category.Trim().ToLowerInvariant();
-            transaction.ItemName = string.IsNullOrWhiteSpace(dto.ItemName) ? null : dto.ItemName.Trim();
+            if (!transaction.FixedExpenseId.HasValue)
+            {
+                transaction.ItemName = string.IsNullOrWhiteSpace(dto.ItemName) ? null : dto.ItemName.Trim();
+            }
             transaction.Amount = dto.Amount;
             transaction.TransactionDate = dto.TransactionDate;
             transaction.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
@@ -118,6 +132,88 @@ namespace NhaTro.Services
             await RefreshLinkedInvoiceAsync(relatedInvoiceId);
 
             return true;
+        }
+
+        public async Task<List<FixedExpenseDto>> GetFixedExpensesAsync()
+        {
+            var expenses = await _transactionRepository.GetFixedExpensesAsync();
+            return expenses.Select(x => new FixedExpenseDto(x.FixedExpenseId, x.Name, x.StartsOn)).ToList();
+        }
+
+        public async Task<bool> RenameFixedExpenseAsync(int id, string name)
+        {
+            var expense = await _transactionRepository.GetFixedExpenseAsync(id);
+            if (expense == null) return false;
+
+            expense.Name = await ValidateFixedExpenseNameAsync(name, id);
+            await _transactionRepository.SaveChangesAsync();
+            return true;
+        }
+
+        public async Task<bool> ArchiveFixedExpenseAsync(int id)
+        {
+            var expense = await _transactionRepository.GetFixedExpenseAsync(id);
+            if (expense == null) return false;
+
+            expense.IsArchived = true;
+            await _transactionRepository.SaveChangesAsync();
+            return true;
+        }
+
+        private async Task<FixedExpense?> ResolveFixedExpenseAsync(CreateTransactionDto dto)
+        {
+            if (!dto.CreateFixedExpense && !dto.FixedExpenseId.HasValue) return null;
+
+            ValidateFixedExpenseTransaction(dto.TransactionDirection, dto.Category, dto.RelatedRoomId);
+
+            if (dto.CreateFixedExpense)
+            {
+                if (dto.FixedExpenseId.HasValue)
+                {
+                    throw new ArgumentException("Vui lòng chọn khoản cố định có sẵn hoặc thêm khoản mới.");
+                }
+
+                return new FixedExpense
+                {
+                    OrganizationId = _currentUser.OrganizationId
+                        ?? throw new InvalidOperationException("Vui lòng chọn tổ chức trước khi thao tác."),
+                    Name = await ValidateFixedExpenseNameAsync(dto.ItemName),
+                    StartsOn = new DateOnly(dto.TransactionDate.Year, dto.TransactionDate.Month, 1)
+                };
+            }
+
+            var expense = await _transactionRepository.GetFixedExpenseAsync(dto.FixedExpenseId!.Value);
+            if (expense == null || dto.TransactionDate < expense.StartsOn)
+            {
+                throw new ArgumentException("Khoản cố định không khả dụng trong tháng đã chọn.");
+            }
+
+            return expense;
+        }
+
+        private async Task<string> ValidateFixedExpenseNameAsync(string? name, int? excludeId = null)
+        {
+            name = name?.Trim();
+            if (string.IsNullOrEmpty(name))
+            {
+                throw new ArgumentException("Vui lòng nhập tên khoản chi cố định.");
+            }
+
+            if (await _transactionRepository.FixedExpenseNameExistsAsync(name, excludeId))
+            {
+                throw new ArgumentException("Tên khoản chi cố định này đã tồn tại.");
+            }
+
+            return name;
+        }
+
+        private static void ValidateFixedExpenseTransaction(string direction, string category, int? roomId)
+        {
+            if (!string.Equals(direction.Trim(), "expense", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(category.Trim(), "operating", StringComparison.OrdinalIgnoreCase) || roomId.HasValue)
+            {
+                throw new ArgumentException("Khoản cố định phải là chi phí vận hành chung của nhà trọ.");
+            }
         }
 
         private async Task<Room?> GetValidatedRelatedRoomAsync(int? relatedRoomId)
@@ -281,6 +377,7 @@ namespace NhaTro.Services
                 RelatedRoomId = transaction.RelatedRoomId ?? transaction.RelatedInvoice?.RoomId,
                 RelatedRoomCode = transaction.RelatedRoom?.RoomCode ?? transaction.RelatedInvoice?.Room?.RoomCode,
                 RelatedInvoiceId = transaction.RelatedInvoiceId,
+                FixedExpenseId = transaction.FixedExpenseId,
                 CreatedAt = transaction.CreatedAt
             };
         }

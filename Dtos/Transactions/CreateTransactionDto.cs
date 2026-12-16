@@ -24,5 +24,7 @@ namespace NhaTro.Dtos.Transactions
         public string? Description { get; set; }
 
         public int? RelatedRoomId { get; set; }
+        public int? FixedExpenseId { get; set; }
+        public bool CreateFixedExpense { get; set; }
     }
 }
