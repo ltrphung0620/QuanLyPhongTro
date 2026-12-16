@@ -11,21 +11,9 @@ import { api } from "@/services/api";
 import { colors, displayMonth, formatMoney, formatMonth, radius, spacing } from "@/theme";
 import { Transaction, TransactionInput } from "@/types/api";
 
-const FIXED_ITEMS = [
-  { label: "Cáp", aliases: ["cáp"] },
-  { label: "Rác", aliases: ["rác"] },
-  { label: "Tiền nước", aliases: ["tiền nước", "tiền nc"] },
-  { label: "Tiền điện", aliases: ["tiền điện"] }
-];
-
 type LedgerRow = Transaction & { isFixedMonthly?: boolean; persistedTransactionId?: number | null };
 type LedgerForm = { transactionDirection: "income" | "expense"; itemName: string; amount: string; transactionDate: string; description: string; relatedRoomId: number | null };
-const normalize = (value?: string | null) => (value || "").trim().toLocaleLowerCase("vi-VN");
 const today = () => new Date().toISOString().slice(0, 10);
-
-function isFixedTransaction(transaction: Transaction, item: (typeof FIXED_ITEMS)[number]) {
-  return item.aliases.includes(normalize(transaction.itemName)) && normalize(transaction.transactionDirection) === "expense" && normalize(transaction.category) === "operating" && !transaction.relatedRoomId && !transaction.relatedInvoiceId;
-}
 
 function ActionButton({ label, icon, danger, onPress }: { label: string; icon: keyof typeof Ionicons.glyphMap; danger?: boolean; onPress: () => void }) {
   return <Pressable style={({ pressed }) => [styles.actionButton, danger && styles.actionDanger, pressed && { opacity: 0.65 }]} onPress={onPress}><Ionicons name={icon} size={15} color={danger ? colors.danger : colors.primaryDark} /><Text style={[styles.actionText, danger && { color: colors.danger }]}>{label}</Text></Pressable>;
@@ -41,6 +29,7 @@ export function TransactionsScreen() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const ledger = useQuery({ queryKey: ["transactions", month, activeOrganizationId], queryFn: () => api.transactions(month) });
+  const fixedExpenses = useQuery({ queryKey: ["transactions", "fixed-expenses", activeOrganizationId], queryFn: () => api.fixedExpenses() });
   const rooms = useQuery({ queryKey: ["rooms", activeOrganizationId], queryFn: () => api.rooms() });
   const invalidate = () => Promise.all([queryClient.invalidateQueries({ queryKey: ["transactions"] }), queryClient.invalidateQueries({ queryKey: ["report"] })]);
 
@@ -52,7 +41,7 @@ export function TransactionsScreen() {
       }
       if (row !== "new" && row.persistedTransactionId) return api.updateTransaction(row.persistedTransactionId, dto);
       if (row !== "new" && !row.isFixedMonthly) return api.updateTransaction(row.transactionId, dto);
-      return api.createTransaction(dto);
+      return api.createTransaction({ ...dto, fixedExpenseId: row === "new" ? null : row.fixedExpenseId });
     },
     onSuccess: async () => { setEditing(null); setForm(null); await invalidate(); },
     onError: (error) => setFormError(error instanceof Error ? error.message : "Không thể lưu giao dịch.")
@@ -61,12 +50,29 @@ export function TransactionsScreen() {
 
   const rows = useMemo<LedgerRow[]>(() => {
     const source = ledger.data ?? [];
-    const fixed = FIXED_ITEMS.map((item, index) => {
-      const existing = source.find((transaction) => isFixedTransaction(transaction, item));
-      return { ...(existing || {}), transactionId: existing?.transactionId ?? -index - 1, persistedTransactionId: existing?.transactionId ?? null, transactionDirection: "expense", category: "operating", itemName: item.label, amount: existing?.amount ?? 0, transactionDate: existing?.transactionDate ?? `${month.slice(0, 7)}-01`, description: existing?.description ?? null, relatedRoomId: null, relatedRoomCode: null, isFixedMonthly: true } as LedgerRow;
+    const monthStart = `${month.slice(0, 7)}-01`;
+    const activeItems = (fixedExpenses.data ?? []).filter((item) => item.startsOn <= monthStart);
+    const fixed = activeItems.flatMap<LedgerRow>((item) => {
+      const recorded = source.filter((transaction) => transaction.fixedExpenseId === item.fixedExpenseId);
+      if (recorded.length) {
+        return recorded.map((row) => ({ ...row, itemName: item.name, isFixedMonthly: true, persistedTransactionId: row.transactionId }));
+      }
+      return [{
+        transactionId: -item.fixedExpenseId,
+        fixedExpenseId: item.fixedExpenseId,
+        itemName: item.name,
+        amount: 0,
+        transactionDirection: "expense",
+        category: "operating",
+        transactionDate: monthStart,
+        isFixedMonthly: true
+      }];
     });
-    return [...fixed, ...source.filter((transaction) => !FIXED_ITEMS.some((item) => isFixedTransaction(transaction, item)))];
-  }, [ledger.data, month]);
+    const otherRows = source.filter((row) => !activeItems.some((item) => item.fixedExpenseId === row.fixedExpenseId));
+    return [...fixed, ...otherRows.map((row) => row.fixedExpenseId
+      ? { ...row, isFixedMonthly: true, persistedTransactionId: row.transactionId }
+      : row)];
+  }, [fixedExpenses.data, ledger.data, month]);
 
   const filteredRows = rows.filter((row) => `${row.itemName || ""} ${row.description || ""} ${row.relatedRoomCode || ""}`.toLocaleLowerCase("vi-VN").includes(search.toLocaleLowerCase("vi-VN")));
   const openNew = () => { setEditing("new"); setForm({ transactionDirection: "expense", itemName: "", amount: "", transactionDate: today(), description: "", relatedRoomId: null }); setFormError(null); };
@@ -85,7 +91,7 @@ export function TransactionsScreen() {
   };
 
   return (
-    <Screen title="Thu chi tháng" subtitle={`Quản lý sổ quỹ kỳ ${displayMonth(month)}`} loading={ledger.isLoading} refreshing={ledger.isFetching || rooms.isFetching} onRefresh={() => { ledger.refetch(); rooms.refetch(); }}>
+    <Screen title="Thu chi tháng" subtitle={`Quản lý sổ quỹ kỳ ${displayMonth(month)}`} loading={ledger.isLoading || fixedExpenses.isLoading} refreshing={ledger.isFetching || fixedExpenses.isFetching || rooms.isFetching} onRefresh={() => { ledger.refetch(); fixedExpenses.refetch(); rooms.refetch(); }}>
       <MonthYearPicker value={month} onChange={setMonth} />
       <PrimaryButton title="Ghi chép thu chi" onPress={openNew} />
       <AppInput placeholder="Tìm theo khoản thu chi, phòng..." value={search} onChangeText={setSearch} />

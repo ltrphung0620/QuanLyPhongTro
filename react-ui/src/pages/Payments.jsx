@@ -1,791 +1,506 @@
-import React, { useState, useEffect } from 'react'
-import { 
-  History, 
-  Plus, 
-  Search, 
-  Trash2, 
-  X, 
-  Edit3, 
-  CheckCircle2, 
-  AlertCircle, 
-  Loader2, 
-  Calendar,
-  DollarSign,
-  ArrowDownLeft,
-  ArrowUpRight,
-  RefreshCw,
-  Link2,
-  Clock
-} from 'lucide-react'
-import { 
-  layDanhSachGiaoDich, 
-  themGiaoDichPhatSinh, 
-  suaGiaoDichPhatSinh, 
-  xoaGiaoDichPhatSinh,
-  layDanhSachThanhToan,
-  soKhopThanhToan,
-  xoaThanhToan,
+import { useEffect, useState } from 'react'
+import { AlertCircle, ArrowDownLeft, ArrowUpRight, Edit3, History, Loader2, Plus, Search, Trash2, X } from 'lucide-react'
+import {
+  doiTenChiPhiCoDinh,
+  layDanhSachChiPhiCoDinh,
+  layDanhSachGiaoDich,
   layDanhSachPhong,
-  layHoaDonChuaThu
+  ngungTheoDoiChiPhiCoDinh,
+  suaGiaoDichPhatSinh,
+  themGiaoDichPhatSinh,
+  xoaGiaoDichPhatSinh
 } from '../api'
-import './Payments.css'
 import { useNotification } from '../context/NotificationContext'
 import { getCurrentMonthValue } from '../utils/month'
 import { sortByRoomCode } from '../utils/roomSort'
+import './Payments.css'
 
-const FIXED_MONTHLY_EXPENSE_ITEMS = [
-  { label: 'Cáp', aliases: ['Cáp'] },
-  { label: 'Rác', aliases: ['Rác'] },
-  { label: 'Tiền nước', aliases: ['Tiền nước', 'Tiền nc'] },
-  { label: 'Tiền điện', aliases: ['Tiền điện'] }
+const tabs = [
+  { id: 'fixed', label: 'Cố định' },
+  { id: 'monthly', label: 'Phát sinh theo tháng' }
 ]
 
-const chuanHoaTenKhoan = (value) => (value || '').trim().toLowerCase()
+const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
 
-const layTenKhoanCoDinh = (item) => typeof item === 'string' ? item : item.label
-const layAliasKhoanCoDinh = (item) => typeof item === 'string' ? [item] : item.aliases
-
-const laGiaoDichCoDinhThang = (tx, item) => {
-  if (!tx) return false
-  const aliases = layAliasKhoanCoDinh(item).map(chuanHoaTenKhoan)
-  return (
-    aliases.includes(chuanHoaTenKhoan(tx.itemName)) &&
-    (tx.transactionDirection || '').toLowerCase() === 'expense' &&
-    (tx.category || '').toLowerCase() === 'operating' &&
-    !tx.relatedRoomId &&
-    !tx.relatedInvoiceId
-  )
+function emptyForm(date) {
+  return {
+    transactionDirection: 'expense',
+    category: 'operating',
+    itemName: '',
+    amount: '',
+    transactionDate: date,
+    description: '',
+    relatedRoomId: ''
+  }
 }
 
 export default function Payments() {
   const { toast, confirm } = useNotification()
   const [thang, setThang] = useState(getCurrentMonthValue)
-  
+  const [ledgerData, setLedgerData] = useState({ transactions: [], fixedExpenses: [], rooms: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  
-  // Tabs: 'ledger' (manual transactions) or 'bank' (sepay webhook transactions)
-  const [activeTab, setActiveTab] = useState('ledger')
-  
-  const [ledgerTransactions, setLedgerTransactions] = useState([])
-  const [bankTransactions, setBankTransactions] = useState([])
-  const [rooms, setRooms] = useState([])
-  const [unpaidInvoices, setUnpaidInvoices] = useState([])
-
-  // Search filter
+  const [revision, setRevision] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
+  const [modal, setModal] = useState(null)
+  const [activeTab, setActiveTab] = useState('monthly')
+  const [drafts, setDrafts] = useState({})
+  const [formError, setFormError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const monthStart = `${thang}-01`
 
-  // Ledger Modal Form State
-  const [ledgerModalOpen, setLedgerModalOpen] = useState(false)
-  const [isEditMode, setIsEditMode] = useState(false)
-  const [isFixedMonthlyEditMode, setIsFixedMonthlyEditMode] = useState(false)
-  const [editTransactionId, setEditTransactionId] = useState(null)
-  const [ledgerForm, setLedgerForm] = useState({
-    transactionDirection: 'expense', // income | expense
-    category: 'operating', // operating | other
-    itemName: '',
-    amount: '',
-    transactionDate: '',
-    description: '',
-    relatedRoomId: ''
-  })
-  const [ledgerFormError, setLedgerFormError] = useState(null)
-  const [ledgerFormSubmitting, setLedgerFormSubmitting] = useState(false)
-
-  // Reconcile Modal State
-  const [reconcileModalOpen, setReconcileModalOpen] = useState(false)
-  const [reconcileTarget, setReconcileTarget] = useState(null) // bank transaction
-  const [selectedInvoiceId, setSelectedInvoiceId] = useState('')
-  const [reconcileError, setReconcileError] = useState(null)
-  const [reconcileSubmitting, setReconcileSubmitting] = useState(false)
-
-  const taiDuLieu = async () => {
+  useEffect(() => {
+    let active = true
     setLoading(true)
     setError(null)
-    const formattedMonth = `${thang}-01`
-    try {
-      const [ledgerData, bankData, roomsData, unpaidData] = await Promise.all([
-        layDanhSachGiaoDich(formattedMonth),
-        layDanhSachThanhToan(),
-        layDanhSachPhong(),
-        layHoaDonChuaThu()
-      ])
-      
-      setLedgerTransactions(ledgerData)
-      setBankTransactions(bankData)
-      setRooms(sortByRoomCode(roomsData))
-      setUnpaidInvoices(sortByRoomCode(unpaidData))
-    } catch (err) {
-      console.error(err)
-      setError(err.message || 'Không thể tải dữ liệu sổ thu chi & giao dịch')
-    } finally {
-      setLoading(false)
-    }
-  }
+    Promise.all([layDanhSachGiaoDich(monthStart), layDanhSachChiPhiCoDinh(), layDanhSachPhong()])
+      .then(([transactions, fixedExpenses, rooms]) => {
+        if (active) setLedgerData({ transactions, fixedExpenses, rooms: sortByRoomCode(rooms) })
+      })
+      .catch(err => {
+        if (active) setError(err.message || 'Không thể tải dữ liệu sổ quỹ')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => { active = false }
+  }, [monthStart, revision])
 
   useEffect(() => {
-    taiDuLieu()
-  }, [thang])
-
-  useEffect(() => {
-    const handleRealtimeEvent = (event) => {
-      const payload = event.detail
-      if (
-        payload.eventName === 'payment.webhook-received' ||
-        payload.eventName === 'payment.reconciled' ||
-        payload.eventName === 'payment.deleted' ||
-        payload.eventName === 'transaction.created' ||
-        payload.eventName === 'transaction.updated' ||
-        payload.eventName === 'transaction.deleted'
-      ) {
-        taiDuLieu()
+    const handleRealtimeEvent = ({ detail }) => {
+      const eventName = detail?.eventName
+      if (eventName?.startsWith('transaction.') || eventName?.startsWith('fixed-expense.')) {
+        setRevision(value => value + 1)
       }
     }
-
     window.addEventListener('realtime-event', handleRealtimeEvent)
-    return () => {
-      window.removeEventListener('realtime-event', handleRealtimeEvent)
-    }
-  }, [thang])
+    return () => window.removeEventListener('realtime-event', handleRealtimeEvent)
+  }, [])
 
-  // Open Add Ledger Modal
-  const handleOpenAddLedger = () => {
+  const openAdd = () => {
     const today = new Date()
-    const yyyy = today.getFullYear()
-    const mm = String(today.getMonth() + 1).padStart(2, '0')
-    const dd = String(today.getDate()).padStart(2, '0')
-
-    setIsEditMode(false)
-    setIsFixedMonthlyEditMode(false)
-    setEditTransactionId(null)
-    setLedgerForm({
-      transactionDirection: 'expense',
-      category: 'operating',
-      itemName: '',
-      amount: '',
-      transactionDate: `${yyyy}-${mm}-${dd}`,
-      description: '',
-      relatedRoomId: ''
-    })
-    setLedgerFormError(null)
-    setLedgerModalOpen(true)
+    const currentMonth = getCurrentMonthValue(today)
+    const date = thang === currentMonth ? `${thang}-${String(today.getDate()).padStart(2, '0')}` : monthStart
+    setDrafts({ monthly: emptyForm(date), fixed: emptyForm(date) })
+    setActiveTab('monthly')
+    setFormError(null)
+    setModal({ isEditing: false })
   }
 
-  // Open Edit Ledger Modal
-  const handleOpenEditLedger = (tx) => {
-    setIsEditMode(true)
-    setIsFixedMonthlyEditMode(!!tx.isFixedMonthly)
-    setEditTransactionId(tx.isFixedMonthly && !tx.persistedTransactionId ? null : tx.transactionId)
-    setLedgerForm({
-      transactionDirection: tx.transactionDirection,
-      category: tx.category,
-      itemName: tx.itemName || '',
-      amount: String(tx.amount || 0),
-      transactionDate: tx.transactionDate,
-      description: tx.description || '',
-      relatedRoomId: tx.relatedRoomId || ''
-    })
-    setLedgerFormError(null)
-    setLedgerModalOpen(true)
-  }
-
-  // Handle submit ledger transaction
-  const handleLedgerSubmit = async (e) => {
-    e.preventDefault()
-    setLedgerFormError(null)
-    setLedgerFormSubmitting(true)
-
-    const amountVal = parseFloat(ledgerForm.amount)
-    if (isNaN(amountVal) || (!isFixedMonthlyEditMode && amountVal <= 0) || (isFixedMonthlyEditMode && amountVal < 0)) {
-      setLedgerFormError('Số tiền giao dịch phải lớn hơn 0')
-      setLedgerFormSubmitting(false)
-      return
-    }
-
-    const payload = {
-      transactionDirection: ledgerForm.transactionDirection,
-      category: ledgerForm.category || 'operating',
-      itemName: ledgerForm.itemName.trim() || null,
-      amount: amountVal,
-      transactionDate: ledgerForm.transactionDate,
-      description: ledgerForm.description.trim() || null,
-      relatedRoomId: ledgerForm.transactionDirection === 'income' && ledgerForm.relatedRoomId ? parseInt(ledgerForm.relatedRoomId) : null
-    }
-
-    try {
-      if (isFixedMonthlyEditMode && amountVal <= 0) {
-        if (editTransactionId) {
-          await xoaGiaoDichPhatSinh(editTransactionId)
-        }
-      } else if (isEditMode && editTransactionId) {
-        await suaGiaoDichPhatSinh(editTransactionId, payload)
-      } else {
-        await themGiaoDichPhatSinh(payload)
+  const openEdit = (row) => {
+    const tab = row.fixedExpenseId ? 'fixed' : 'monthly'
+    const fixedExpense = ledgerData.fixedExpenses.find(item => item.fixedExpenseId === row.fixedExpenseId)
+    setDrafts({
+      [tab]: {
+        transactionDirection: row.transactionDirection,
+        category: row.category,
+        itemName: row.itemName || '',
+        amount: row.transactionId ? String(row.amount) : '',
+        transactionDate: row.transactionDate,
+        description: row.description || '',
+        relatedRoomId: row.relatedRoomId || ''
       }
-      setLedgerModalOpen(false)
-      taiDuLieu()
-    } catch (err) {
-      console.error(err)
-      setLedgerFormError(err.message || 'Lỗi khi lưu giao dịch thu chi')
-    } finally {
-      setLedgerFormSubmitting(false)
-    }
+    })
+    setActiveTab(tab)
+    setFormError(null)
+    setModal({
+      isEditing: true,
+      transactionId: row.transactionId,
+      fixedExpenseId: row.fixedExpenseId,
+      fixedExpense,
+      fixedExpenseName: fixedExpense?.name
+    })
   }
 
-  // Delete manual transaction
-  const handleDeleteLedger = async (id) => {
-    if (!id) {
-      toast.success('Khoản cố định đã ở mức 0.')
+  const isFixed = activeTab === 'fixed'
+  const form = drafts[activeTab]
+  const isRenaming = modal?.fixedExpense && modal.fixedExpenseName.trim() !== modal.fixedExpense.name
+  const updateForm = (fields) => setDrafts({ ...drafts, [activeTab]: { ...form, ...fields } })
+  const switchTab = (id) => {
+    setActiveTab(id)
+    setFormError(null)
+  }
+  const reload = () => setRevision(value => value + 1)
+
+  const submit = async (event) => {
+    event.preventDefault()
+    const itemName = form.itemName.trim()
+    const amount = Number(form.amount)
+    if (!itemName || !Number.isFinite(amount) || amount <= 0) {
+      setFormError('Vui lòng nhập tên khoản thu chi và số tiền lớn hơn 0.')
       return
     }
+    if (isRenaming || submitting) return
 
-    const isConfirmed = await confirm('Bạn có chắc muốn xóa giao dịch thu chi này?', 'Xác nhận xóa giao dịch')
-    if (!isConfirmed) return
-    try {
-      await xoaGiaoDichPhatSinh(id)
-      taiDuLieu()
-      toast.success('Đã xóa giao dịch thành công.')
-    } catch (err) {
-      console.error(err)
-      toast.error(err.message || 'Không thể xóa giao dịch')
-    }
-  }
-
-  // Open Reconcile Modal
-  const handleOpenReconcile = (bankTx) => {
-    setReconcileTarget(bankTx)
-    setSelectedInvoiceId('')
-    setReconcileError(null)
-    setReconcileModalOpen(true)
-  }
-
-  // Submit Reconcile
-  const handleReconcileSubmit = async (e) => {
-    e.preventDefault()
-    setReconcileError(null)
-    setReconcileSubmitting(true)
-
-    const invoiceId = parseInt(selectedInvoiceId)
-    if (isNaN(invoiceId)) {
-      setReconcileError('Vui lòng chọn một hóa đơn để đối soát')
-      setReconcileSubmitting(false)
-      return
-    }
-
-    try {
-      await soKhopThanhToan(reconcileTarget.paymentTransactionId, { invoiceId })
-      setReconcileModalOpen(false)
-      taiDuLieu()
-    } catch (err) {
-      console.error(err)
-      setReconcileError(err.message || 'Lỗi khi đối soát giao dịch')
-    } finally {
-      setReconcileSubmitting(false)
-    }
-  }
-
-  // Delete Bank transfer log
-  const handleDeleteBankTx = async (id) => {
-    const isConfirmed = await confirm('Bạn có chắc muốn xóa vĩnh viễn log chuyển khoản ngân hàng này?', 'Xác nhận xóa log chuyển khoản')
-    if (!isConfirmed) return
-    try {
-      await xoaThanhToan(id)
-      taiDuLieu()
-      toast.success('Đã xóa giao dịch chuyển khoản thành công.')
-    } catch (err) {
-      console.error(err)
-      toast.error(err.message || 'Không thể xóa giao dịch chuyển khoản')
-    }
-  }
-
-  const layNgayDauThang = () => `${thang}-01`
-
-  const dinhDangTien = (so) => {
-    return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(so)
-  }
-
-  // Filter items
-  const fixedLedgerRows = FIXED_MONTHLY_EXPENSE_ITEMS.map((item) => {
-    const existing = ledgerTransactions.find((tx) => laGiaoDichCoDinhThang(tx, item))
-    const itemName = layTenKhoanCoDinh(item)
-    return {
-      ...(existing || {}),
-      transactionId: existing?.transactionId ?? `fixed-${itemName}`,
-      persistedTransactionId: existing?.transactionId ?? null,
-      transactionDirection: 'expense',
-      category: 'operating',
+    setSubmitting(true)
+    setFormError(null)
+    const payload = {
+      ...form,
       itemName,
-      amount: existing?.amount || 0,
-      transactionDate: existing?.transactionDate ?? layNgayDauThang(),
-      description: existing?.description || null,
-      relatedRoomId: null,
-      relatedRoomCode: null,
-      isFixedMonthly: true
+      amount,
+      description: form.description.trim() || null,
+      relatedRoomId: form.transactionDirection === 'income' && form.relatedRoomId ? Number(form.relatedRoomId) : null
     }
+
+    try {
+      if (modal.transactionId) {
+        await suaGiaoDichPhatSinh(modal.transactionId, payload)
+      } else {
+        await themGiaoDichPhatSinh({
+          ...payload,
+          fixedExpenseId: modal.fixedExpenseId,
+          createFixedExpense: isFixed && !modal.isEditing
+        })
+      }
+
+      setModal(null)
+      setThang(form.transactionDate.slice(0, 7))
+      reload()
+      toast.success(isFixed && !modal.isEditing ? 'Đã thêm khoản chi cố định.' : 'Đã lưu giao dịch.')
+    } catch (err) {
+      setFormError(err.message || 'Không thể lưu giao dịch thu chi.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const deleteTransaction = async (row) => {
+    if (!await confirm(`Bạn có chắc muốn xóa giao dịch “${row.itemName || 'Giao dịch phát sinh'}”?`, 'Xác nhận xóa giao dịch')) return
+    try {
+      await xoaGiaoDichPhatSinh(row.transactionId)
+      reload()
+      toast.success('Đã xóa giao dịch.')
+    } catch (err) {
+      toast.error(err.message || 'Không thể xóa giao dịch.')
+    }
+  }
+
+  const renameFixedExpense = async () => {
+    const name = modal.fixedExpenseName.trim()
+    if (!name) {
+      setFormError('Vui lòng nhập tên khoản chi cố định.')
+      return
+    }
+
+    setSubmitting(true)
+    setFormError(null)
+    try {
+      await doiTenChiPhiCoDinh(modal.fixedExpenseId, name)
+      setModal({ ...modal, fixedExpense: { ...modal.fixedExpense, name }, fixedExpenseName: name })
+      updateForm({ itemName: name })
+      reload()
+      toast.success('Đã đổi tên khoản cố định.')
+    } catch (err) {
+      setFormError(err.message || 'Không thể đổi tên khoản cố định.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const archiveFixedExpense = async () => {
+    setSubmitting(true)
+    try {
+      const approved = await confirm(
+        'Khoản này sẽ biến mất khỏi các tháng chưa ghi chi phí. Các giao dịch đã ghi vẫn nằm trong sổ quỹ.',
+        'Ngừng theo dõi khoản cố định'
+      )
+      if (!approved) return
+      await ngungTheoDoiChiPhiCoDinh(modal.fixedExpenseId)
+      setModal(null)
+      reload()
+      toast.success('Đã ngừng theo dõi khoản cố định.')
+    } catch (err) {
+      setFormError(err.message || 'Không thể ngừng theo dõi khoản cố định.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const recordedFixed = ledgerData.transactions.filter(tx => tx.fixedExpenseId)
+  const activeFixed = ledgerData.fixedExpenses.filter(item => item.startsOn <= monthStart)
+  const fixedRows = activeFixed.flatMap(item => {
+    const recorded = recordedFixed.filter(tx => tx.fixedExpenseId === item.fixedExpenseId)
+    return recorded.length
+      ? recorded.map(tx => ({ ...tx, itemName: item.name }))
+      : [{
+          fixedExpenseId: item.fixedExpenseId,
+          itemName: item.name,
+          transactionDirection: 'expense',
+          category: 'operating',
+          transactionDate: monthStart
+        }]
   })
-
-  const normalLedgerRows = ledgerTransactions.filter((tx) => (
-    !FIXED_MONTHLY_EXPENSE_ITEMS.some((item) => laGiaoDichCoDinhThang(tx, item))
-  ))
-
-  const filteredFixedLedger = fixedLedgerRows.filter(tx => {
-    const query = searchQuery.toLowerCase()
-    return (
-      (tx.itemName && tx.itemName.toLowerCase().includes(query)) ||
-      (tx.description && tx.description.toLowerCase().includes(query)) ||
-      (tx.relatedRoomCode && tx.relatedRoomCode.toLowerCase().includes(query))
-    )
-  })
-
-  const filteredNormalLedger = sortByRoomCode(normalLedgerRows.filter(tx => {
-    const query = searchQuery.toLowerCase()
-    return (
-      (tx.itemName && tx.itemName.toLowerCase().includes(query)) ||
-      (tx.description && tx.description.toLowerCase().includes(query)) ||
-      (tx.relatedRoomCode && tx.relatedRoomCode.toLowerCase().includes(query))
-    )
-  }), tx => tx.relatedRoomCode)
-
-  const filteredLedger = [...filteredFixedLedger, ...filteredNormalLedger]
-
-  const filteredBank = bankTransactions.filter(tx => {
-    const query = searchQuery.toLowerCase()
-    return (
-      (tx.content && tx.content.toLowerCase().includes(query)) ||
-      (tx.paymentCode && tx.paymentCode.toLowerCase().includes(query)) ||
-      (tx.accountNumber && tx.accountNumber.includes(query))
-    )
-  })
+  const archivedRows = recordedFixed.filter(tx => !activeFixed.some(item => item.fixedExpenseId === tx.fixedExpenseId))
+  const monthlyRows = sortByRoomCode(
+    ledgerData.transactions.filter(tx => !tx.fixedExpenseId),
+    tx => tx.relatedRoomCode
+  )
+  const rows = [...fixedRows, ...archivedRows, ...monthlyRows]
+  const query = searchQuery.trim().toLocaleLowerCase('vi-VN')
+  const filteredRows = rows.filter(row =>
+    [row.itemName, row.description, row.relatedRoomCode].some(value => value?.toLocaleLowerCase('vi-VN').includes(query)) || !query
+  )
+  const [year, month] = thang.split('-').map(Number)
+  const monthEnd = `${thang}-${new Date(year, month, 0).getDate()}`
 
   return (
     <div className="page-body">
       <div className="payments-header">
         <div>
           <h1>Thu Chi Tháng</h1>
-          <p className="subtitle">Quản lý quỹ thu chi phát sinh vận hành và log chuyển khoản ngân hàng tự động</p>
+          <p className="subtitle">Quản lý các khoản thu chi vận hành của nhà trọ</p>
         </div>
-
         <div className="payments-header-actions">
-          {activeTab === 'ledger' && (
-            <>
-              <div className="month-picker-container">
-                <input 
-                  type="month" 
-                  className="month-input"
-                  value={thang} 
-                  onChange={(e) => setThang(e.target.value)} 
-                />
-              </div>
-
-              <button className="btn btn-primary" onClick={handleOpenAddLedger}>
-                <Plus size={18} />
-                <span>Ghi chép thu chi</span>
-              </button>
-            </>
-          )}
+          <div className="month-picker-container">
+            <input
+              type="month"
+              className="month-input"
+              aria-label="Tháng ghi sổ"
+              value={thang}
+              onChange={(event) => { if (event.target.value) setThang(event.target.value) }}
+            />
+          </div>
+          <button className="btn btn-primary" onClick={openAdd}>
+            <Plus size={18} />
+            <span>Ghi chép thu chi</span>
+          </button>
         </div>
       </div>
 
-      {/* Tab select & Search Toolbar */}
       <div className="payments-toolbar">
-        <div className="filter-tabs">
-          <button 
-            className={`filter-tab ${activeTab === 'ledger' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ledger')}
-          >
-            Sổ Quỹ Thu Chi ({fixedLedgerRows.length + normalLedgerRows.length})
-          </button>
-          <button 
-            className={`filter-tab ${activeTab === 'bank' ? 'active' : ''}`}
-            onClick={() => setActiveTab('bank')}
-          >
-            Ngân Hàng Sepay ({bankTransactions.length})
-          </button>
-        </div>
-
+        <h2>Sổ Quỹ Thu Chi</h2>
         <div className="search-box">
           <Search size={18} className="search-icon" />
-          <input 
-            type="text" 
-            placeholder={activeTab === 'ledger' ? "Tìm theo khoản chi, phòng..." : "Tìm theo nội dung ck, mã..."}
+          <input
+            type="search"
+            aria-label="Tìm khoản thu chi"
+            placeholder="Tìm theo khoản thu chi, phòng..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(event) => setSearchQuery(event.target.value)}
           />
         </div>
       </div>
 
-      {error && (
-        <div className="error-alert">
+      {error ? (
+        <div className="error-alert" role="alert">
           <AlertCircle size={20} />
           <span>{error}</span>
         </div>
-      )}
-
-      {loading ? (
+      ) : loading ? (
         <div className="loading-container">
           <Loader2 className="spinner" size={36} />
-          <span>Đang tải lịch sử giao dịch...</span>
+          <span>Đang tải sổ quỹ...</span>
+        </div>
+      ) : filteredRows.length === 0 ? (
+        <div className="payments-empty-state">
+          <History size={64} className="empty-icon" />
+          <h3>{query ? 'Không tìm thấy khoản thu chi phù hợp' : 'Chưa có khoản thu chi nào trong tháng'}</h3>
         </div>
       ) : (
-        <>
-          {activeTab === 'ledger' ? (
-            /* TAB 1: LEDGER LIST */
-            filteredLedger.length === 0 ? (
-              <div className="payments-empty-state">
-                <History size={64} className="empty-icon" />
-                <h3>Chưa có khoản thu chi nào</h3>
-                <p>Kỳ báo cáo tháng này chưa ghi nhận khoản phát sinh nào.</p>
-              </div>
-            ) : (
-              <div className="table-container">
-                <table className="custom-table">
-                  <thead>
-                    <tr>
-                      <th>Khoản thu/chi</th>
-                      <th>Phòng</th>
-                      <th>Số tiền</th>
-                      <th>Ngày phát sinh</th>
-                      <th>Ghi chú</th>
-                      <th style={{ textAlign: 'right' }}>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredLedger.map((tx) => (
-                      <tr key={tx.transactionId}>
-                        <td>
-                          <div className="ledger-item-cell">
-                            {tx.transactionDirection === 'income' ? (
-                              <div className="dir-icon-bg income" title="Thu nhập"><ArrowDownLeft size={14} /></div>
-                            ) : (
-                              <div className="dir-icon-bg expense" title="Chi phí"><ArrowUpRight size={14} /></div>
-                            )}
-                            <div>
-                              <strong>{tx.itemName || 'Giao dịch phát sinh'}</strong>
-                              {tx.isFixedMonthly && <div className="fixed-ledger-hint">Cố định theo tháng</div>}
-                            </div>
-                          </div>
-                        </td>
-                        <td>{tx.relatedRoomCode || <span className="text-muted">—</span>}</td>
-                        <td>
-                          <span className={tx.transactionDirection === 'income' ? 'text-success font-bold' : 'text-danger font-bold'}>
-                            {tx.transactionDirection === 'income' ? '+' : '-'}{dinhDangTien(tx.amount)}
-                          </span>
-                        </td>
-                        <td>
-                          <span className="date-cell">
-                            {new Date(tx.transactionDate).toLocaleDateString('vi-VN')}
-                          </span>
-                        </td>
-                        <td>
-                          <span className="desc-cell-txt">{tx.description || <span className="text-muted">—</span>}</span>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div className="invoice-actions-flex">
-                            <button
-                              className="btn-card-edit"
-                              onClick={() => handleOpenEditLedger(tx)}
-                              title="Sửa bản ghi"
-                            >
-                              <Edit3 size={15} />
-                            </button>
-                            <button
-                              className="btn-card-edit btn-danger-icon"
-                              onClick={() => handleDeleteLedger(tx.isFixedMonthly ? tx.persistedTransactionId : tx.transactionId)}
-                              title="Xóa bản ghi"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )
-          ) : (
-            /* TAB 2: BANK TRANSACTIONS LIST */
-            filteredBank.length === 0 ? (
-              <div className="payments-empty-state">
-                <RefreshCw size={64} className="empty-icon" />
-                <h3>Chưa có giao dịch chuyển khoản</h3>
-                <p>Hệ thống webhook ngân hàng chưa gửi bản ghi nào về.</p>
-              </div>
-            ) : (
-              <div className="table-container">
-                <table className="custom-table">
-                  <thead>
-                    <tr>
-                      <th>Ngân hàng / GD ID</th>
-                      <th>Nội dung chuyển khoản</th>
-                      <th>Mã thanh toán</th>
-                      <th>Số tiền chuyển</th>
-                      <th>Ngày chuyển</th>
-                      <th>Trạng thái đối soát</th>
-                      <th style={{ textAlign: 'right' }}>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredBank.map((tx) => (
-                      <tr key={tx.paymentTransactionId}>
-                        <td>
-                          <div className="bank-provider-cell">
-                            <strong>{tx.provider || 'SePay'}</strong>
-                            <span className="subtext">GD: {tx.providerTransactionId}</span>
-                          </div>
-                        </td>
-                        <td>
-                          <span className="bank-content-txt" title={tx.content}>{tx.content}</span>
-                        </td>
-                        <td>
-                          <span className="payment-code-lbl">{tx.paymentCode || 'N/A'}</span>
-                        </td>
-                        <td>
-                          <strong className="text-success">+{dinhDangTien(tx.transferAmount)}</strong>
-                        </td>
-                        <td>
-                          <span className="date-cell">
-                            {tx.transactionDate ? new Date(tx.transactionDate).toLocaleString('vi-VN') : ''}
-                          </span>
-                        </td>
-                        <td>
-                          {tx.processStatus === 'paid' ? (
-                            <div className="reconcile-status-badge success">
-                              <CheckCircle2 size={12} />
-                              <span>Đã đối soát (HD #{tx.matchedInvoiceId})</span>
-                            </div>
-                          ) : (
-                            <div className="reconcile-status-badge pending">
-                              <Clock size={12} />
-                              <span>Chờ đối soát</span>
-                            </div>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div className="invoice-actions-flex">
-                            {tx.processStatus !== 'paid' && (
-                              <button 
-                                className="btn btn-success btn-xs"
-                                onClick={() => handleOpenReconcile(tx)}
-                                title="Đối soát thủ công"
-                              >
-                                Đối soát
-                              </button>
-                            )}
-                            <button 
-                              className="btn-card-edit btn-danger-icon"
-                              onClick={() => handleDeleteBankTx(tx.paymentTransactionId)}
-                              title="Xóa log"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )
-          )}
-        </>
-      )}
-
-      {/* Ledger modal form */}
-      {ledgerModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <div className="modal-header">
-              <span className="modal-title">
-                {isEditMode ? 'Cập nhật giao dịch thu chi' : 'Ghi chép thu chi phát sinh'}
-              </span>
-              <button className="btn-close-modal" onClick={() => setLedgerModalOpen(false)}>
-                <X size={20} />
-              </button>
-            </div>
-            
-            <form onSubmit={handleLedgerSubmit}>
-              <div className="modal-body">
-                {ledgerFormError && (
-                  <div className="error-alert">
-                    <AlertCircle size={18} />
-                    <span>{ledgerFormError}</span>
-                  </div>
-                )}
-
-                <div className="form-group">
-                    <label className="form-label" htmlFor="tx-dir">Loại phát sinh</label>
-                    <select 
-                      id="tx-dir" 
-                      className="form-control"
-                      value={ledgerForm.transactionDirection}
-                      disabled={isFixedMonthlyEditMode}
-                      onChange={(e) => setLedgerForm({
-                        ...ledgerForm,
-                        transactionDirection: e.target.value,
-                        relatedRoomId: e.target.value === 'income' ? ledgerForm.relatedRoomId : ''
-                      })}
-                    >
-                      <option value="expense">Chi tiền</option>
-                      <option value="income">Thu tiền</option>
-                    </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label" htmlFor="tx-name">Tên khoản thu/chi phát sinh *</label>
-                  <input 
-                    type="text" 
-                    id="tx-name" 
-                    className="form-control"
-                    placeholder="Ví dụ: Thay bóng đèn, Sửa vòi nước, Thu bán ve chai..."
-                    required
-                    disabled={isFixedMonthlyEditMode}
-                    value={ledgerForm.itemName}
-                    onChange={(e) => setLedgerForm({...ledgerForm, itemName: e.target.value})}
-                  />
-                </div>
-
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="tx-amount">Số tiền phát sinh (VND) *</label>
-                    <input 
-                      type="number" 
-                      id="tx-amount" 
-                      className="form-control"
-                      required
-                      value={ledgerForm.amount}
-                      onChange={(e) => setLedgerForm({...ledgerForm, amount: e.target.value})}
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="tx-date">Ngày phát sinh *</label>
-                    <input 
-                      type="date" 
-                      id="tx-date" 
-                      className="form-control"
-                      required
-                      value={ledgerForm.transactionDate}
-                      onChange={(e) => setLedgerForm({...ledgerForm, transactionDate: e.target.value})}
-                    />
-                  </div>
-                </div>
-
-                {ledgerForm.transactionDirection === 'income' && (
-                  <div className="form-row">
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="tx-room">Liên kết phòng trọ (Nếu có)</label>
-                      <select 
-                        id="tx-room" 
-                        className="form-control"
-                        value={ledgerForm.relatedRoomId}
-                        onChange={(e) => setLedgerForm({...ledgerForm, relatedRoomId: e.target.value})}
-                      >
-                        <option value="">-- Không liên kết --</option>
-                        {rooms.map(r => (
-                          <option key={r.roomId} value={r.roomId}>{r.roomCode}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                <div className="form-group">
-                  <label className="form-label" htmlFor="tx-desc">Chi tiết diễn giải thêm</label>
-                  <input 
-                    type="text" 
-                    id="tx-desc" 
-                    className="form-control"
-                    placeholder="Ví dụ: Thay bóng điện phòng P101..."
-                    value={ledgerForm.description}
-                    onChange={(e) => setLedgerForm({...ledgerForm, description: e.target.value})}
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button 
-                  type="button" 
-                  className="btn btn-secondary" 
-                  onClick={() => setLedgerModalOpen(false)}
-                  disabled={ledgerFormSubmitting}
-                >
-                  Hủy
-                </button>
-                <button 
-                  type="submit" 
-                  className="btn btn-primary"
-                  disabled={ledgerFormSubmitting}
-                >
-                  {ledgerFormSubmitting ? 'Đang lưu...' : 'Lưu giao dịch'}
-                </button>
-              </div>
-            </form>
-          </div>
+        <div className="table-container">
+          <table className="custom-table">
+            <thead>
+              <tr>
+                <th>Khoản thu/chi</th>
+                <th>Phòng</th>
+                <th>Số tiền</th>
+                <th>Ngày phát sinh</th>
+                <th>Ghi chú</th>
+                <th style={{ textAlign: 'right' }}>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRows.map(row => {
+                const isIncome = row.transactionDirection === 'income'
+                return (
+                  <tr key={row.transactionId ?? `fixed-${row.fixedExpenseId}`}>
+                    <td>
+                      <div className="ledger-item-cell">
+                        <div className={`dir-icon-bg ${isIncome ? 'income' : 'expense'}`} title={isIncome ? 'Thu nhập' : 'Chi phí'}>
+                          {isIncome ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}
+                        </div>
+                        <div>
+                          <strong>{row.itemName || 'Giao dịch phát sinh'}</strong>
+                          {row.fixedExpenseId && <div className="fixed-ledger-hint">Cố định theo tháng</div>}
+                        </div>
+                      </div>
+                    </td>
+                    <td>{row.relatedRoomCode || <span className="text-muted">—</span>}</td>
+                    <td>
+                      {row.transactionId ? (
+                        <strong className={isIncome ? 'text-success' : 'text-danger'}>{isIncome ? '+' : '-'}{currency.format(row.amount)}</strong>
+                      ) : <span className="text-muted">Chưa ghi</span>}
+                    </td>
+                    <td className="date-cell">{row.transactionId ? new Date(row.transactionDate + 'T00:00:00').toLocaleDateString('vi-VN') : '—'}</td>
+                    <td><span className="desc-cell-txt">{row.description || <span className="text-muted">—</span>}</span></td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div className="invoice-actions-flex">
+                        <button
+                          className="btn-card-edit"
+                          onClick={() => openEdit(row)}
+                          aria-label={row.transactionId ? 'Sửa bản ghi' : 'Ghi chi phí tháng này'}
+                          title={row.transactionId ? 'Sửa bản ghi' : 'Ghi chi phí tháng này'}
+                        >
+                          {row.transactionId ? <Edit3 size={15} /> : <Plus size={15} />}
+                        </button>
+                        {row.transactionId && (
+                          <button className="btn-card-edit btn-danger-icon" onClick={() => deleteTransaction(row)} aria-label="Xóa bản ghi" title="Xóa bản ghi">
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
-      {/* Manual Reconcile Modal */}
-      {reconcileModalOpen && reconcileTarget && (
+      {modal && (
         <div className="modal-overlay">
-          <div className="modal-content">
+          <div className="modal-content ledger-modal" role="dialog" aria-modal="true" aria-labelledby="ledger-modal-title">
             <div className="modal-header">
-              <span className="modal-title">Đối Soát Chuyển Khoản Thủ Công</span>
-              <button className="btn-close-modal" onClick={() => setReconcileModalOpen(false)}>
+              <span className="modal-title" id="ledger-modal-title">
+                {modal.transactionId ? 'Cập nhật giao dịch thu chi' : modal.isEditing ? 'Ghi chi phí cố định' : 'Ghi chép thu chi phát sinh'}
+              </span>
+              <button className="btn-close-modal" aria-label="Đóng" disabled={submitting} onClick={() => setModal(null)}>
                 <X size={20} />
               </button>
             </div>
-            
-            <form onSubmit={handleReconcileSubmit}>
+
+            <form onSubmit={submit}>
               <div className="modal-body">
-                {reconcileError && (
-                  <div className="error-alert">
-                    <AlertCircle size={18} />
-                    <span>{reconcileError}</span>
+                {!modal.isEditing && (
+                  <div className="ledger-tabs filter-tabs" role="tablist" aria-label="Loại ghi chép">
+                    {tabs.map(({ id, label }, index) => (
+                      <button
+                        key={id}
+                        id={`ledger-tab-${id}`}
+                        type="button"
+                        role="tab"
+                        className={`filter-tab ${activeTab === id ? 'active' : ''}`}
+                        aria-selected={activeTab === id}
+                        aria-controls="ledger-tab-panel"
+                        tabIndex={activeTab === id ? 0 : -1}
+                        disabled={submitting}
+                        onClick={() => switchTab(id)}
+                        onKeyDown={(event) => {
+                          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                          event.preventDefault()
+                          const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[1] : tabs[1 - index]
+                          switchTab(next.id)
+                          document.getElementById(`ledger-tab-${next.id}`)?.focus()
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 )}
 
-                <div className="checkout-tenant-summary-box" style={{ gridTemplateColumns: '1fr', gap: '4px' }}>
-                  <p>Số tiền nhận: <strong>{dinhDangTien(reconcileTarget.transferAmount)}</strong></p>
-                  <p>Nội dung chuyển khoản: <em>"{reconcileTarget.content}"</em></p>
-                  <p>Mã tham chiếu: <strong>{reconcileTarget.referenceCode || 'N/A'}</strong></p>
-                </div>
+                <div
+                  id="ledger-tab-panel"
+                  role={modal.isEditing ? undefined : 'tabpanel'}
+                  aria-labelledby={modal.isEditing ? undefined : `ledger-tab-${activeTab}`}
+                >
+                  {formError && (
+                    <div className="error-alert" role="alert">
+                      <AlertCircle size={18} />
+                      <span>{formError}</span>
+                    </div>
+                  )}
 
-                <div className="form-group">
-                  <label className="form-label" htmlFor="rec-inv">Chọn hóa đơn chưa thanh toán để gán khớp *</label>
-                  <select 
-                    id="rec-inv" 
-                    className="form-control"
-                    required
-                    value={selectedInvoiceId}
-                    onChange={(e) => setSelectedInvoiceId(e.target.value)}
-                  >
-                    <option value="">-- Chọn hóa đơn công nợ --</option>
-                    {unpaidInvoices.map(inv => (
-                      <option key={inv.invoiceId} value={inv.invoiceId}>
-                        Phòng {inv.roomCode} - Cần thu: {dinhDangTien(inv.totalAmount)} (Kỳ {inv.billingMonth})
-                      </option>
-                    ))}
-                  </select>
-                  <span className="form-help">Hóa đơn sau khi khớp đối soát sẽ được đánh dấu trạng thái Đã thanh toán tự động.</span>
+                  {!isFixed && (
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="tx-dir">Loại phát sinh</label>
+                      <select
+                        id="tx-dir"
+                        className="form-control"
+                        value={form.transactionDirection}
+                        onChange={(event) => updateForm({
+                          transactionDirection: event.target.value,
+                          relatedRoomId: event.target.value === 'income' ? form.relatedRoomId : ''
+                        })}
+                      >
+                        <option value="expense">Chi tiền</option>
+                        <option value="income">Thu tiền</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="tx-name">{isFixed ? 'Tên khoản chi cố định' : 'Tên khoản thu/chi phát sinh'} *</label>
+                    <div className="ledger-name-field">
+                      <input
+                        type="text"
+                        id="tx-name"
+                        className="form-control"
+                        placeholder={isFixed ? 'Ví dụ: Internet, bảo trì thang máy...' : 'Ví dụ: Thay bóng đèn, thu bán ve chai...'}
+                        required
+                        maxLength={255}
+                        readOnly={isFixed && modal.isEditing && !modal.fixedExpense}
+                        value={modal.fixedExpense ? modal.fixedExpenseName : form.itemName}
+                        onChange={(event) => {
+                          if (modal.fixedExpense) setModal({ ...modal, fixedExpenseName: event.target.value })
+                          else updateForm({ itemName: event.target.value })
+                        }}
+                      />
+                      {isRenaming && (
+                        <button type="button" className="btn btn-secondary" disabled={submitting} onClick={renameFixedExpense}>
+                          Lưu tên
+                        </button>
+                      )}
+                    </div>
+                    {isFixed && !modal.isEditing && <span className="form-help">Khoản này sẽ xuất hiện từ tháng đang chọn. Bạn nhập số tiền thực tế cho từng tháng.</span>}
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="tx-amount">Số tiền (VND) *</label>
+                      <input type="number" id="tx-amount" className="form-control" required min="1"
+                        value={form.amount} onChange={(event) => updateForm({ amount: event.target.value })} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="tx-date">Ngày phát sinh *</label>
+                      <input type="date" id="tx-date" className="form-control" required
+                        min={isFixed ? monthStart : undefined} max={isFixed ? monthEnd : undefined}
+                        value={form.transactionDate} onChange={(event) => updateForm({ transactionDate: event.target.value })} />
+                    </div>
+                  </div>
+
+                  {form.transactionDirection === 'income' && (
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="tx-room">Liên kết phòng trọ (nếu có)</label>
+                      <select id="tx-room" className="form-control" value={form.relatedRoomId}
+                        onChange={(event) => updateForm({ relatedRoomId: event.target.value })}>
+                        <option value="">Không liên kết</option>
+                        {ledgerData.rooms.map(room => <option key={room.roomId} value={room.roomId}>{room.roomCode}</option>)}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="tx-desc">Ghi chú</label>
+                    <input type="text" id="tx-desc" className="form-control"
+                      value={form.description} onChange={(event) => updateForm({ description: event.target.value })} />
+                  </div>
+                  {modal.fixedExpense && (
+                    <button type="button" className="btn btn-secondary ledger-archive" disabled={submitting} onClick={archiveFixedExpense}>
+                      Ngừng theo dõi
+                    </button>
+                  )}
                 </div>
               </div>
 
               <div className="modal-footer">
-                <button 
-                  type="button" 
-                  className="btn btn-secondary" 
-                  onClick={() => setReconcileModalOpen(false)}
-                  disabled={reconcileSubmitting}
-                >
+                <button type="button" className="btn btn-secondary" disabled={submitting} onClick={() => setModal(null)}>
                   Hủy
                 </button>
-                <button 
-                  type="submit" 
-                  className="btn btn-success"
-                  disabled={reconcileSubmitting}
-                >
-                  {reconcileSubmitting ? 'Đang khớp...' : 'Xác nhận khớp hóa đơn'}
+                <button type="submit" className="btn btn-primary" disabled={submitting || isRenaming}>
+                  {submitting ? 'Đang xử lý...' : isFixed && !modal.isEditing ? 'Thêm chi phí cố định' : 'Lưu giao dịch'}
                 </button>
               </div>
             </form>

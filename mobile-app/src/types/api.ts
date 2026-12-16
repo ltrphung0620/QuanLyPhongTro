@@ -156,6 +156,13 @@ export type Transaction = {
   relatedRoomId?: number | null;
   relatedRoomCode?: string | null;
   relatedInvoiceId?: number | null;
+  fixedExpenseId?: number | null;
+};
+
+export type FixedExpense = {
+  fixedExpenseId: number;
+  name: string;
+  startsOn: string;
 };
 
 export type TransactionInput = {
@@ -166,6 +173,7 @@ export type TransactionInput = {
   transactionDate: string;
   description?: string | null;
   relatedRoomId?: number | null;
+  fixedExpenseId?: number | null;
 };
 
 export type MonthlyRevenue = {
