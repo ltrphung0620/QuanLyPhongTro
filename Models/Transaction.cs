@@ -28,6 +28,8 @@ namespace NhaTro.Models
         public int? RelatedRoomId { get; set; }
 
         public int? RelatedInvoiceId { get; set; }
+        public int? FixedExpenseId { get; set; }
+        public FixedExpense? FixedExpense { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

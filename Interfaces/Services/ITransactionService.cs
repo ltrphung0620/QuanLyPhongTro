@@ -9,5 +9,8 @@ namespace NhaTro.Interfaces.Services
         Task<TransactionDto> CreateAsync(CreateTransactionDto dto);
         Task<TransactionDto?> UpdateAsync(int transactionId, UpdateTransactionDto dto);
         Task<bool> DeleteAsync(int transactionId);
+        Task<List<FixedExpenseDto>> GetFixedExpensesAsync();
+        Task<bool> RenameFixedExpenseAsync(int id, string name);
+        Task<bool> ArchiveFixedExpenseAsync(int id);
     }
 }

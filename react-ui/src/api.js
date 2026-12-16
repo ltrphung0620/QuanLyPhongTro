@@ -59,6 +59,8 @@ async function goiApi(path, params = {}, options = {}) {
     throw new Error(message)
   }
 
+  if (response.status === 204) return null
+
   // Handle PDF downloads
   if (headers['Accept'] === 'application/pdf' || options.responseType === 'blob') {
     return response.blob()
@@ -353,6 +355,18 @@ export function xoaThanhToan(id) {
 
 export function layDanhSachGiaoDich(thang, type = null) {
   return goiApi('/Transactions', { month: thang, type })
+}
+
+export function layDanhSachChiPhiCoDinh() {
+  return goiApi('/Transactions/fixed-expenses')
+}
+
+export function doiTenChiPhiCoDinh(id, name) {
+  return goiApi(`/Transactions/fixed-expenses/${id}`, {}, { method: 'PUT', body: JSON.stringify({ name }) })
+}
+
+export function ngungTheoDoiChiPhiCoDinh(id) {
+  return goiApi(`/Transactions/fixed-expenses/${id}`, {}, { method: 'DELETE' })
 }
 
 export function themGiaoDichPhatSinh(dto) {
