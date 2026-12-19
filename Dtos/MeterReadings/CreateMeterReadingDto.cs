@@ -15,5 +15,8 @@ namespace NhaTro.Dtos.MeterReadings
 
         [Required]
         public int CurrentReading { get; set; }
+
+        [MaxLength(2048)]
+        public string? ImageId { get; set; }
     }
 }

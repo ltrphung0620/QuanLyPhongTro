@@ -9,8 +9,23 @@ using NhaTro.Interfaces.Services;
 using NhaTro.Repositories;
 using NhaTro.Services;
 using NhaTro.Hubs;
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("secrets.json", optional: true, reloadOnChange: true);
+var localEnvPath = Path.Combine(builder.Environment.ContentRootPath, ".env");
+if (File.Exists(localEnvPath))
+{
+    using var localEnvFile = File.OpenRead(localEnvPath);
+    using var localOcrSettings = new ConfigurationManager();
+    localOcrSettings.AddIniStream(localEnvFile);
+    var prefix = $"{MeterReadingOcrOptions.Section}__";
+    var localValues = localOcrSettings.AsEnumerable()
+        .Where(entry => entry.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(entry.Value) && Environment.GetEnvironmentVariable(entry.Key) == null)
+        .Select(entry => KeyValuePair.Create(entry.Key.Replace("__", ":", StringComparison.Ordinal), entry.Value))
+        .ToArray();
+    builder.Configuration.AddInMemoryCollection(localValues);
+}
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -90,8 +105,15 @@ builder.Services.AddScoped<IContractRepository, ContractRepository>();
 builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<IContractService, SafeDeleteContractService>();
 builder.Services.AddScoped<IMeterReadingRepository, MeterReadingRepository>();
-builder.Services.AddHttpClient<IMeterReadingService, MeterReadingService>();
-builder.Services.AddHttpClient<IGeminiMeterReadingOcrService, GeminiMeterReadingOcrService>();
+builder.Services.AddScoped<IMeterReadingService, MeterReadingService>();
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<MeterReadingImages>();
+builder.Services.Configure<MeterReadingOcrOptions>(builder.Configuration.GetSection(MeterReadingOcrOptions.Section));
+builder.Services.AddHttpClient<MeterReadingAgent>(client =>
+{
+    client.Timeout = Timeout.InfiniteTimeSpan;
+    client.MaxResponseContentBufferSize = 128 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IInvoiceRepository, InvoiceRepository>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
 builder.Services.AddHttpClient<IInvoicePdfService, InvoicePdfService>();
@@ -133,6 +155,16 @@ var app = builder.Build();
 app.UseSwagger();
 app.UseSwaggerUI();
 
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/uploads/meter-readings", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    await next(context);
+});
 app.UseStaticFiles();
 app.UseCors("FrontendCors");
 app.UseAuthentication();

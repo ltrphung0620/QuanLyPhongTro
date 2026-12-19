@@ -10,5 +10,7 @@ namespace NhaTro.Dtos.MeterReadings
         public double Confidence { get; set; }
         public bool RequiresManualConfirmation { get; set; }
         public string? Reason { get; set; }
+        public string Status { get; set; } = "unavailable";
+        public string? ImageId { get; set; }
     }
 }

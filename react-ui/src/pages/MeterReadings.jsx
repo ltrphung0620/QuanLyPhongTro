@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect } from 'react'
 import { 
   Zap, 
   Search, 
@@ -24,7 +24,7 @@ import {
   layDanhSachHopDong,
   capNhatChiSoOriginal,
   uploadAnhChiSoOriginal,
-  quetOcrCongToDien,
+  layAnhChiSoDien,
   docAnhCongToDien,
   layCauHinhGia
 } from '../api'
@@ -51,6 +51,7 @@ export default function MeterReadings() {
   // Log Reading Modal State
   const [modalOpen, setModalOpen] = useState(false)
   const [modalTarget, setModalTarget] = useState(null) // room object
+  const [modalMonth, setModalMonth] = useState(null)
   const [previousReading, setPreviousReading] = useState(0)
   const [previousReadingLoading, setPreviousReadingLoading] = useState(false)
   const [currentReadingInput, setCurrentReadingInput] = useState('')
@@ -65,13 +66,18 @@ export default function MeterReadings() {
   const [editSubmitting, setEditSubmitting] = useState(false)
 
   // Image Preview Modal State
-  const [previewImageOpen, setPreviewImageOpen] = useState(false)
-  const [previewImageUrl, setPreviewImageUrl] = useState('')
+  const [previewImage, setPreviewImage] = useState(null)
+  const [imageLoadingId, setImageLoadingId] = useState(null)
+  const [imageZoomed, setImageZoomed] = useState(false)
+  const imageUrl = previewImage?.url
+  useEffect(() => () => { if (imageUrl) URL.revokeObjectURL(imageUrl) }, [imageUrl])
   
   // Image Upload State
   const [uploadingReadingId, setUploadingReadingId] = useState(null)
   const [ocrLoading, setOcrLoading] = useState(false)
   const [selectedFileForUpload, setSelectedFileForUpload] = useState(null)
+  const [selectedImageId, setSelectedImageId] = useState(null)
+  const [selectedImageError, setSelectedImageError] = useState(null)
   const [ocrPreview, setOcrPreview] = useState(null)
 
   // Bulk Log Modal State
@@ -117,12 +123,15 @@ export default function MeterReadings() {
   // Open log reading modal and fetch previous reading using the preview API hack
   const handleOpenLogModal = async (room) => {
     setModalTarget(room)
+    setModalMonth(thang)
     setCurrentReadingInput('')
     setModalError(null)
     setPreviousReading(0)
     setPreviousReadingLoading(true)
     setOcrLoading(false)
     setSelectedFileForUpload(null)
+    setSelectedImageId(null)
+    setSelectedImageError(null)
     setOcrPreview(null)
     setModalOpen(true)
     
@@ -163,6 +172,10 @@ export default function MeterReadings() {
     setModalError(null)
 
     const contract = timHopDongPhong(modalTarget.roomId)
+    if (!contract || ocrLoading || (selectedFileForUpload && !selectedImageId)) {
+      setModalSubmitting(false)
+      return
+    }
     const currentVal = parseInt(currentReadingInput)
 
     if (isNaN(currentVal) || currentVal < previousReading) {
@@ -175,23 +188,15 @@ export default function MeterReadings() {
     const dto = {
       roomId: modalTarget.roomId,
       contractId: contract.contractId,
-      billingMonth: `${thang}-01`,
-      currentReading: currentVal
+      billingMonth: `${modalMonth}-01`,
+      currentReading: currentVal,
+      imageId: selectedImageId
     }
 
     try {
-      const result = await nhapChiSoDienNuoc(dto)
-      
-      if (selectedFileForUpload && result && result.meterReadingId) {
-        toast.info('Đang tải ảnh công tơ điện lên...')
-        try {
-          await uploadAnhChiSoOriginal(result.meterReadingId, selectedFileForUpload)
-          toast.success('Đã tải ảnh chỉ số lên thành công!')
-        } catch (uploadErr) {
-          toast.error(uploadErr.message || 'Không thể tải ảnh công tơ lên sau khi ghi số.')
-        }
-      }
-      
+      await nhapChiSoDienNuoc(dto)
+      setSelectedFileForUpload(null)
+      setSelectedImageId(null)
       setModalOpen(false)
       taiDuLieu()
     } catch (err) {
@@ -328,94 +333,91 @@ export default function MeterReadings() {
     }
   }
 
-  // Handle upload image
-  const handleUploadImage = async (readingId, file) => {
-    if (!file) return
-    setUploadingReadingId(readingId)
+  const openImage = (blob, roomCode, billingMonth) => {
+    setImageZoomed(false)
+    setPreviewImage({ url: URL.createObjectURL(blob), roomCode, billingMonth })
+  }
+
+  const viewReadingImage = async (reading) => {
+    setImageLoadingId(reading.meterReadingId)
     try {
-      // 1. Tải ảnh lên trước
-      await uploadAnhChiSoOriginal(readingId, file)
-      
-      // 2. Chạy quét OCR bằng AI
-      toast.info('Đang quét chỉ số điện từ ảnh bằng AI...')
-      const ocrResult = await quetOcrCongToDien(file)
-      
-      taiDuLieu()
-      
-      if (ocrResult && ocrResult.reading !== undefined) {
-        const val = ocrResult.reading
-        const readingObj = recordedReadings.find(r => r.meterReadingId === readingId)
-        const roomCode = readingObj ? readingObj.roomCode : ''
-        
-        if (readingObj && readingObj.currentReading !== val) {
-          const isConfirmed = await confirm(
-            `AI phát hiện chỉ số điện trong ảnh là ${val}. Bạn có muốn cập nhật chỉ số phòng ${roomCode} từ ${readingObj.currentReading} thành ${val} không?`,
-            'Cập nhật chỉ số bằng AI'
-          )
-          
-          if (isConfirmed) {
-            const dto = {
-              meterReadingId: readingId,
-              roomCode: roomCode,
-              billingMonth: readingObj.billingMonth,
-              currentReading: val
-            }
-            await capNhatChiSoOriginal(dto)
-            taiDuLieu()
-            toast.success('Đã cập nhật chỉ số điện bằng AI thành công!')
-          }
-        } else {
-          toast.success('Tải ảnh và khớp chỉ số thành công!')
-        }
-      } else {
-        toast.success('Đã tải ảnh chỉ số lên thành công!')
+      const image = await layAnhChiSoDien(reading.meterReadingId)
+      openImage(image, reading.roomCode, reading.billingMonth.slice(0, 7))
+    } catch (err) {
+      toast.error(err.message || 'Không thể mở ảnh công tơ')
+    } finally {
+      setImageLoadingId(null)
+    }
+  }
+
+  const handleUploadImage = async (reading, file) => {
+    if (!file) return
+    setUploadingReadingId(reading.meterReadingId)
+    try {
+      await uploadAnhChiSoOriginal(reading.meterReadingId, file)
+      toast.success('Đã lưu ảnh công tơ.')
+      await taiDuLieu()
+      const ocr = await docAnhCongToDien({ meterReadingId: reading.meterReadingId })
+      if (!ocr.success || ocr.requiresManualConfirmation) {
+        toast.warning(ocr.reason || 'Vui lòng đối chiếu chỉ số trong ảnh.')
+        return
+      }
+      if (ocr.reading !== reading.currentReading && await confirm(
+        `Ảnh phòng ${reading.roomCode} cho thấy chỉ số ${ocr.reading}. Cập nhật từ ${reading.currentReading} lên ${ocr.reading}?`,
+        'Cập nhật chỉ số điện'
+      )) {
+        await capNhatChiSoOriginal({
+          meterReadingId: reading.meterReadingId,
+          roomCode: reading.roomCode,
+          billingMonth: reading.billingMonth,
+          currentReading: ocr.reading
+        })
+        await taiDuLieu()
       }
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi tải ảnh hoặc quét chỉ số')
+      toast.error(err.message || 'Lỗi khi lưu hoặc đọc ảnh công tơ')
     } finally {
       setUploadingReadingId(null)
     }
   }
 
-  const handleOcrFileChange = async (e) => {
-    const file = e.target.files[0]
-    if (!file) return
-    
-    setSelectedFileForUpload(file)
+  const scanImage = async (file, imageId = null) => {
     setOcrLoading(true)
-    setOcrPreview(null)
-    toast.info('Đang gửi ảnh tới Gemini AI để nhận diện chỉ số...')
-    
+    setSelectedImageError(null)
     try {
-      const result = await docAnhCongToDien(file, previousReading)
-      if (result && result.success) {
-        const val = result.reading
-        setOcrPreview({
-          rawDigits: result.rawDigits,
-          reading: result.reading,
-          integerWheelCount: result.integerWheelCount,
-          decimalDigitExcluded: result.decimalDigitExcluded,
-          confidence: result.confidence,
-          requiresManualConfirmation: result.requiresManualConfirmation,
-          reason: result.reason,
-          imageUrl: URL.createObjectURL(file)
-        })
-
-        if (!result.requiresManualConfirmation) {
-          setCurrentReadingInput(String(val))
-          toast.success(`Đã tự động nhận diện chỉ số điện từ ảnh: ${val}`)
-        } else {
-          toast.warning(`Độ tin cậy thấp (${(result.confidence * 100).toFixed(0)}%). Vui lòng tự kiểm tra và điền chỉ số thủ công.`)
-        }
-      } else {
-        toast.error(result.reason || 'AI không nhận diện được chỉ số điện từ ảnh này.')
+      const result = await docAnhCongToDien({
+        file: imageId ? null : file, imageId, roomId: modalTarget.roomId, billingMonth: `${modalMonth}-01`
+      })
+      setSelectedImageId(result.imageId)
+      setOcrPreview(result)
+      if (result.success && !result.requiresManualConfirmation) {
+        setCurrentReadingInput(value => value === '' ? String(result.reading) : value)
       }
+      if (!result.imageId) setSelectedImageError('Ảnh chưa được lưu tạm. Vui lòng chọn lại ảnh.')
     } catch (err) {
-      console.error(err)
-      toast.error(err.message || 'Lỗi khi nhận dạng chỉ số bằng AI')
+      setSelectedImageError(err.message || 'Không thể nhận dạng ảnh công tơ')
     } finally {
       setOcrLoading(false)
     }
+  }
+
+  const removeSelectedImage = () => {
+    if (ocrPreview?.reading != null) {
+      setCurrentReadingInput(value => value === String(ocrPreview.reading) ? '' : value)
+    }
+    setSelectedFileForUpload(null)
+    setSelectedImageId(null)
+    setSelectedImageError(null)
+    setOcrPreview(null)
+  }
+
+  const handleOcrFileChange = (event) => {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    removeSelectedImage()
+    setSelectedFileForUpload(file)
+    scanImage(file)
   }
 
   // Handle delete reading
@@ -607,12 +609,10 @@ export default function MeterReadings() {
                                 type="button"
                                 className="btn-view-image" 
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: '0.85rem', padding: 0 }}
-                                onClick={() => {
-                                  setPreviewImageUrl(`http://localhost:5103/${r.meterImagePath}`)
-                                  setPreviewImageOpen(true)
-                                }}
+                                disabled={imageLoadingId !== null}
+                                onClick={() => viewReadingImage(r)}
                               >
-                                <Eye size={14} /> Xem ảnh
+                                <Eye size={14} /> {imageLoadingId === r.meterReadingId ? 'Đang mở…' : 'Xem ảnh'}
                               </button>
                             ) : null}
                             <label className="btn-upload-image-label" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', color: 'var(--text-muted)', gap: '4px' }} title="Tải ảnh lên">
@@ -628,7 +628,7 @@ export default function MeterReadings() {
                                 type="file" 
                                 accept="image/*" 
                                 style={{ display: 'none' }}
-                                onChange={(e) => handleUploadImage(r.meterReadingId, e.target.files[0])}
+                                onChange={(e) => handleUploadImage(r, e.target.files[0])}
                                 disabled={uploadingReadingId !== null}
                               />
                             </label>
@@ -673,7 +673,7 @@ export default function MeterReadings() {
           <div className="modal-content">
             <div className="modal-header">
               <span className="modal-title">Ghi Chỉ Số Điện Phòng {modalTarget.roomCode}</span>
-              <button className="btn-close-modal" onClick={() => setModalOpen(false)}>
+              <button type="button" className="btn-close-modal" disabled={ocrLoading || modalSubmitting} onClick={() => setModalOpen(false)}>
                 <X size={20} />
               </button>
             </div>
@@ -735,7 +735,7 @@ export default function MeterReadings() {
                           id="ocr-file-input"
                           className="form-control"
                           onChange={handleOcrFileChange}
-                          disabled={ocrLoading}
+                          disabled={ocrLoading || modalSubmitting}
                           style={{ flex: 1 }}
                         />
                         {ocrLoading && (
@@ -746,71 +746,38 @@ export default function MeterReadings() {
                       </div>
                     </div>
 
-                    {ocrPreview && (
-                      <div className="ocr-preview-container" style={{ margin: '12px 0', padding: '12px', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '6px', backgroundColor: 'var(--bg-card, #f8fafc)' }}>
-                        <h4 style={{ margin: '0 0 8px 0', fontSize: '0.9rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--accent)' }}>
-                          <CheckCircle2 size={16} /> Kết quả nhận diện bằng Gemini AI
-                        </h4>
-                        
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                          <div style={{ flex: '0 0 100px', maxWidth: '100px' }}>
-                            <img 
-                              src={ocrPreview.imageUrl} 
-                              alt="Xem trước ảnh công tơ" 
-                              style={{ width: '100%', height: '80px', borderRadius: '4px', objectFit: 'cover', cursor: 'pointer', border: '1px solid #cbd5e1' }}
-                              onClick={() => {
-                                setPreviewImageUrl(ocrPreview.imageUrl)
-                                setPreviewImageOpen(true)
-                              }}
-                              title="Click để phóng to"
-                            />
-                          </div>
-                          
-                          <div style={{ flex: 1, minWidth: '150px', fontSize: '0.85rem', display: 'grid', gridTemplateColumns: '1fr', gap: '4px' }}>
-                            <div>Chỉ số đọc gốc: <strong style={{ letterSpacing: '1px' }}>{ocrPreview.rawDigits}</strong></div>
-                            <div>Giá trị lưu trữ: <strong style={{ color: 'var(--success, #10b981)' }}>{ocrPreview.reading} kWh</strong></div>
-                            {ocrPreview.integerWheelCount > 0 && (
-                              <div>Số chữ số nguyên: <strong>{ocrPreview.integerWheelCount} bánh số</strong></div>
-                            )}
-                            {ocrPreview.decimalDigitExcluded && (
-                              <div style={{ color: 'var(--text-muted, #64748b)' }}>Bánh số thập phân đỏ bị bỏ: <strong>{ocrPreview.decimalDigitExcluded}</strong></div>
-                            )}
-                            <div>
-                              Độ tin cậy: <span style={{ 
-                                fontWeight: 'bold', 
-                                color: ocrPreview.confidence >= 0.90 ? '#10b981' : (ocrPreview.confidence >= 0.85 ? '#eab308' : '#ef4444')
-                              }}>
-                                {(ocrPreview.confidence * 100).toFixed(0)}%
-                              </span>
-                            </div>
-                          </div>
+                    {selectedFileForUpload && (
+                      <div className="ocr-preview-container">
+                        <div className="meter-image-cell" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                          <button type="button" className="btn btn-secondary btn-xs"
+                            onClick={() => openImage(selectedFileForUpload, modalTarget.roomCode, modalMonth)}>
+                            <Eye size={14} /> Xem ảnh đã chọn
+                          </button>
+                          <span>{selectedFileForUpload.name}</span>
+                          <button type="button" className="btn btn-secondary btn-xs" disabled={ocrLoading || modalSubmitting} onClick={removeSelectedImage}>
+                            Bỏ ảnh
+                          </button>
                         </div>
-
-                        {ocrPreview.reason && (
-                          <div style={{ marginTop: '8px', fontSize: '0.8rem', color: '#64748b', fontStyle: 'italic' }}>
-                            Giải thích từ AI: {ocrPreview.reason}
-                          </div>
+                        {selectedImageError && <p role="alert">{selectedImageError}</p>}
+                        {ocrPreview?.reading != null && (
+                          <p>
+                            Số đọc được: <strong>{ocrPreview.rawDigits}</strong>
+                            {ocrPreview.decimalDigitExcluded && ` · Phần thập phân: ${ocrPreview.decimalDigitExcluded}`}
+                            {' · '}{ocrPreview.reading} kWh
+                          </p>
                         )}
-
-                        {ocrPreview.requiresManualConfirmation ? (
-                          <div className="error-alert" style={{ marginTop: '8px', padding: '6px 10px', fontSize: '0.8rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#ef4444', display: 'flex', gap: '6px', alignItems: 'center' }}>
-                            <AlertCircle size={14} />
-                            <span>Độ tin cậy thấp (&lt; 85%). Vui lòng tự đối chiếu ảnh và nhập chỉ số thủ công vào ô bên dưới.</span>
-                          </div>
-                        ) : (
-                          <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-xs"
-                              onClick={() => {
-                                setCurrentReadingInput(String(ocrPreview.reading));
-                                toast.success('Đã áp dụng chỉ số AI');
-                              }}
-                              style={{ padding: '3px 8px', fontSize: '0.78rem' }}
-                            >
-                              Xác nhận chỉ số AI
-                            </button>
-                          </div>
+                        {ocrPreview?.reason && <p role="status">{ocrPreview.reason}</p>}
+                        {ocrPreview?.success && !ocrPreview.requiresManualConfirmation && (
+                          <button type="button" className="btn btn-secondary btn-xs"
+                            onClick={() => setCurrentReadingInput(String(ocrPreview.reading))}>
+                            Dùng số đề xuất
+                          </button>
+                        )}
+                        {!ocrLoading && (selectedImageError || (ocrPreview && !ocrPreview.success)) && (
+                          <button type="button" className="btn btn-secondary btn-xs"
+                            onClick={() => scanImage(selectedFileForUpload, selectedImageId)}>
+                            Thử đọc lại
+                          </button>
                         )}
                       </div>
                     )}
@@ -840,14 +807,14 @@ export default function MeterReadings() {
                   type="button" 
                   className="btn btn-secondary" 
                   onClick={() => setModalOpen(false)}
-                  disabled={modalSubmitting}
+                  disabled={modalSubmitting || ocrLoading}
                 >
                   Hủy
                 </button>
                 <button 
                   type="submit" 
                   className="btn btn-primary"
-                  disabled={modalSubmitting || previousReadingLoading || !!modalError}
+                  disabled={modalSubmitting || previousReadingLoading || ocrLoading || (!!selectedFileForUpload && !selectedImageId)}
                 >
                   {modalSubmitting ? 'Đang lưu...' : 'Ghi nhận số điện'}
                 </button>
@@ -944,22 +911,26 @@ export default function MeterReadings() {
         </div>
       )}
 
-      {/* Image Preview Modal */}
-      {previewImageOpen && (
-        <div className="modal-overlay" onClick={() => setPreviewImageOpen(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px', width: '90%' }}>
+      {previewImage && (
+        <div className="modal-overlay" onClick={() => setPreviewImage(null)}>
+          <div className="modal-content" role="dialog" aria-modal="true" aria-label="Ảnh công tơ"
+            onClick={(event) => event.stopPropagation()} style={{ maxWidth: '900px', width: '94%' }}>
             <div className="modal-header">
-              <span className="modal-title">Ảnh chụp công tơ điện</span>
-              <button className="btn-close-modal" onClick={() => setPreviewImageOpen(false)}>
+              <span className="modal-title">
+                Ảnh công tơ {previewImage.roomCode} · Kỳ {previewImage.billingMonth.split('-').reverse().join('/')}
+              </span>
+              <button type="button" className="btn-close-modal" aria-label="Đóng ảnh" onClick={() => setPreviewImage(null)}>
                 <X size={20} />
               </button>
             </div>
             <div className="modal-body" style={{ textAlign: 'center', padding: '16px' }}>
-              <img 
-                src={previewImageUrl} 
-                alt="Công tơ điện" 
-                style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: '8px', objectFit: 'contain' }} 
-              />
+              <button type="button" className="btn btn-secondary btn-xs" onClick={() => setImageZoomed(!imageZoomed)}>
+                {imageZoomed ? 'Thu ảnh về vừa khung' : 'Phóng to ảnh'}
+              </button>
+              <div style={{ overflow: 'auto', maxHeight: '65vh', marginTop: 12 }}>
+                <img src={previewImage.url} alt={`Công tơ phòng ${previewImage.roomCode}`}
+                  style={{ maxWidth: imageZoomed ? 'none' : '100%', maxHeight: imageZoomed ? 'none' : '60vh', objectFit: 'contain' }} />
+              </div>
             </div>
           </div>
         </div>

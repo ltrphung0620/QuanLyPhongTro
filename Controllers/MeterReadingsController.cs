@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using NhaTro.Authorization;
 using NhaTro.Dtos.MeterReadings;
 using NhaTro.Interfaces.Services;
+using NhaTro.Services;
+using System.Diagnostics;
 
 namespace NhaTro.Controllers
 {
@@ -13,12 +15,12 @@ namespace NhaTro.Controllers
     public class MeterReadingsController : ControllerBase
     {
         private readonly IMeterReadingService _service;
-        private readonly IGeminiMeterReadingOcrService _ocrService;
+        private readonly MeterReadingAgent _agent;
 
-        public MeterReadingsController(IMeterReadingService service, IGeminiMeterReadingOcrService ocrService)
+        public MeterReadingsController(IMeterReadingService service, MeterReadingAgent agent)
         {
             _service = service;
-            _ocrService = ocrService;
+            _agent = agent;
         }
 
         [HttpGet]
@@ -57,7 +59,7 @@ namespace NhaTro.Controllers
 
         [HttpPost("{id:int}/image")]
         [Consumes("multipart/form-data")]
-        public async Task<IActionResult> UploadImage(int id, [FromForm] UploadMeterReadingImageDto dto)
+        public async Task<IActionResult> UploadImage(int id, [FromForm] UploadMeterReadingImageDto dto, CancellationToken cancellationToken)
         {
             try
             {
@@ -66,7 +68,7 @@ namespace NhaTro.Controllers
                     return BadRequest(new { message = "Vui lòng chọn ảnh công tơ điện." });
                 }
 
-                var result = await _service.UploadImageAsync(id, dto.Image);
+                var result = await _service.UploadImageAsync(id, dto.Image, cancellationToken);
                 if (result == null)
                 {
                     return NotFound(new { message = "Không tìm thấy bản ghi chỉ số điện." });
@@ -78,6 +80,16 @@ namespace NhaTro.Controllers
             {
                 return BadRequest(new { message = ex.Message });
             }
+        }
+
+        [HttpGet("{id:int}/image")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> GetImage(int id)
+        {
+            var image = await _service.GetImageAsync(id);
+            if (image == null) return NotFound();
+            Response.Headers.XContentTypeOptions = "nosniff";
+            return PhysicalFile(image.FullPath, image.ContentType);
         }
 
         [HttpPatch("current-reading")]
@@ -153,26 +165,26 @@ namespace NhaTro.Controllers
             }
         }
 
+        [HttpGet("ocr/status")]
+        public async Task<IActionResult> CheckOcrRoute(CancellationToken cancellationToken)
+        {
+            var status = await _agent.CheckRouteAsync(cancellationToken);
+            return Ok(new { status });
+        }
+
         [HttpPost("ocr")]
         [Consumes("multipart/form-data")]
-        public async Task<IActionResult> ScanMeterImage([FromForm] IFormFile image)
+        [RequestSizeLimit(6 * 1024 * 1024)]
+        public async Task<IActionResult> ScanMeterImage([FromForm] MeterReadingOcrRequest request, CancellationToken cancellationToken)
         {
             try
             {
-                if (image == null)
-                {
-                    return BadRequest(new { message = "Vui lòng chọn ảnh công tơ điện." });
-                }
-
-                var reading = await _service.ScanMeterImageAsync(image);
-                if (reading == null)
-                {
-                    return BadRequest(new { message = "Không thể đọc được số điện từ ảnh này." });
-                }
-
-                return Ok(new { reading = reading.Value });
+                var result = await ReadAsync(request, cancellationToken);
+                return result.Success && !result.RequiresManualConfirmation && result.Reading.HasValue
+                    ? Ok(new { reading = result.Reading.Value })
+                    : BadRequest(new { message = result.Reason ?? "Không thể đọc được số điện từ ảnh này." });
             }
-            catch (Exception ex)
+            catch (ArgumentException ex)
             {
                 return BadRequest(new { message = ex.Message });
             }
@@ -180,30 +192,26 @@ namespace NhaTro.Controllers
 
         [HttpPost("read-image")]
         [Consumes("multipart/form-data")]
-        public async Task<IActionResult> ReadMeterImage([FromForm] IFormFile image, [FromForm] int? previousReading = null)
+        [RequestSizeLimit(6 * 1024 * 1024)]
+        public async Task<IActionResult> ReadMeterImage([FromForm] MeterReadingOcrRequest request, CancellationToken cancellationToken)
         {
             try
             {
-                if (image == null)
-                {
-                    return BadRequest(new { message = "Vui lòng chọn ảnh công tơ điện." });
-                }
-
-                var result = await _ocrService.ReadMeterImageAsync(image, previousReading);
-                return Ok(result);
+                return Ok(await ReadAsync(request, cancellationToken));
             }
             catch (ArgumentException ex)
             {
                 return BadRequest(new { message = ex.Message });
             }
-            catch (InvalidOperationException ex)
-            {
-                return BadRequest(new { message = ex.Message });
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new { message = $"Lỗi hệ thống: {ex.Message}" });
-            }
+        }
+
+        private async Task<OcrResultDto> ReadAsync(MeterReadingOcrRequest request, CancellationToken cancellationToken)
+        {
+            var started = Stopwatch.GetTimestamp();
+            var prepared = await _service.PrepareOcrAsync(request, cancellationToken);
+            var result = await _agent.ReadAsync(prepared.Jpeg, prepared.Previous, Stopwatch.GetElapsedTime(started), cancellationToken);
+            result.ImageId = prepared.ImageId;
+            return result;
         }
     }
 }

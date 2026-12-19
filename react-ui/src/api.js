@@ -371,82 +371,25 @@ export function capNhatChiSoOriginal(dto) {
   return goiApi('/MeterReadings/current-reading', {}, { method: 'PATCH', body: JSON.stringify(dto) })
 }
 
-export async function uploadAnhChiSoOriginal(id, file) {
-  const token = localStorage.getItem('token')
-  const formData = new FormData()
-  formData.append('image', file)
-  
-  const response = await fetch(`${gocApi}/MeterReadings/${id}/image`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`
-    },
-    body: formData
-  })
-  
-  if (!response.ok) {
-    let message = 'Không thể tải ảnh công tơ điện'
-    try {
-      const error = await response.json()
-      message = error.message || message
-    } catch {}
-    throw new Error(message)
-  }
-  
-  return response.json()
+export function uploadAnhChiSoOriginal(id, file) {
+  const body = new FormData()
+  body.append('image', file)
+  return goiApi(`/MeterReadings/${id}/image`, {}, { method: 'POST', body })
 }
 
-export async function quetOcrCongToDien(file) {
-  const token = localStorage.getItem('token')
-  const formData = new FormData()
-  formData.append('image', file)
-  
-  const response = await fetch(`${gocApi}/MeterReadings/ocr`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`
-    },
-    body: formData
-  })
-  
-  if (!response.ok) {
-    let message = 'Không thể quét chỉ số điện từ ảnh'
-    try {
-      const error = await response.json()
-      message = error.message || message
-    } catch {}
-    throw new Error(message)
-  }
-  
-  return response.json()
+export function layAnhChiSoDien(id, tenant = false) {
+  const resource = tenant ? '/tenant/meter-readings' : '/MeterReadings'
+  return goiApi(`${resource}/${id}/image`, {}, { responseType: 'blob', headers: { Accept: 'image/*' } })
 }
 
-export async function docAnhCongToDien(file, previousReading = null) {
-  const token = localStorage.getItem('token')
-  const formData = new FormData()
-  formData.append('image', file)
-  if (previousReading !== null && previousReading !== undefined) {
-    formData.append('previousReading', previousReading)
-  }
-  
-  const response = await fetch(`${gocApi}/MeterReadings/read-image`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`
-    },
-    body: formData
-  })
-  
-  if (!response.ok) {
-    let message = 'Không thể nhận dạng chỉ số điện từ ảnh'
-    try {
-      const error = await response.json()
-      message = error.message || message
-    } catch {}
-    throw new Error(message)
-  }
-  
-  return response.json()
+export function docAnhCongToDien({ file, imageId, roomId, billingMonth, meterReadingId }) {
+  const body = new FormData()
+  if (file) body.append('image', file)
+  if (imageId) body.append('imageId', imageId)
+  if (roomId != null) body.append('roomId', roomId)
+  if (billingMonth) body.append('billingMonth', billingMonth)
+  if (meterReadingId != null) body.append('meterReadingId', meterReadingId)
+  return goiApi('/MeterReadings/read-image', {}, { method: 'POST', body })
 }
 
 export function thayTheHoaDon(id, dto) {

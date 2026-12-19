@@ -26,6 +26,7 @@ logs/
 App_Data/assistant-learning.json
 App_Data/assistant-semantic-memory.json
 App_Data/assistant-audit-log.json
+App_Data/meter-reading-images/
 
 # =========================
 # OS files

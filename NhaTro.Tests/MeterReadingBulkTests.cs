@@ -32,8 +32,7 @@ namespace NhaTro.Tests
                 mockInvoiceRepo.Object,
                 mockEnv.Object,
                 null!,
-                new Mock<Microsoft.Extensions.Configuration.IConfiguration>().Object,
-                new Mock<Microsoft.Extensions.Logging.ILogger<MeterReadingService>>().Object,
+                new Mock<ICurrentUserService>().Object,
                 CreatePricingService().Object
             );
 
@@ -112,8 +111,7 @@ namespace NhaTro.Tests
                 new Mock<IInvoiceRepository>().Object,
                 new Mock<IWebHostEnvironment>().Object,
                 null!,
-                new Mock<Microsoft.Extensions.Configuration.IConfiguration>().Object,
-                new Mock<Microsoft.Extensions.Logging.ILogger<MeterReadingService>>().Object,
+                new Mock<ICurrentUserService>().Object,
                 CreatePricingService().Object);
 
             var preview = await service.PreviewAsync(new CreateMeterReadingDto
@@ -161,8 +159,7 @@ namespace NhaTro.Tests
                 new Mock<IInvoiceRepository>().Object,
                 new Mock<IWebHostEnvironment>().Object,
                 null!,
-                new Mock<Microsoft.Extensions.Configuration.IConfiguration>().Object,
-                new Mock<Microsoft.Extensions.Logging.ILogger<MeterReadingService>>().Object,
+                new Mock<ICurrentUserService>().Object,
                 CreatePricingService().Object);
 
             var preview = await service.PreviewAsync(new CreateMeterReadingDto
@@ -196,8 +193,7 @@ namespace NhaTro.Tests
                 new Mock<IInvoiceRepository>().Object,
                 new Mock<IWebHostEnvironment>().Object,
                 null!,
-                new Mock<Microsoft.Extensions.Configuration.IConfiguration>().Object,
-                new Mock<Microsoft.Extensions.Logging.ILogger<MeterReadingService>>().Object,
+                new Mock<ICurrentUserService>().Object,
                 CreatePricingService().Object);
 
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.PreviewAsync(new CreateMeterReadingDto

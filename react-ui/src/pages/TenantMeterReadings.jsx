@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { Zap, Calendar, Image, RefreshCw, Eye } from 'lucide-react'
-import { layChiSoDienTenant } from '../api'
+import { Zap, Calendar, RefreshCw, Eye } from 'lucide-react'
+import { layAnhChiSoDien, layChiSoDienTenant } from '../api'
 import { useNotification } from '../context/NotificationContext'
 import { sortByRoomCode } from '../utils/roomSort'
 
@@ -9,6 +9,8 @@ export default function TenantMeterReadings() {
   const [loading, setLoading] = useState(true)
   const [zoomImage, setZoomImage] = useState(null)
   const { toast } = useNotification()
+  const [imageLoadingId, setImageLoadingId] = useState(null)
+  useEffect(() => () => { if (zoomImage) URL.revokeObjectURL(zoomImage) }, [zoomImage])
 
   const fetchReadings = async () => {
     setLoading(true)
@@ -39,13 +41,15 @@ export default function TenantMeterReadings() {
     return d.toLocaleDateString('vi-VN')
   }
 
-  const layUrlHinhAnh = (path) => {
-    if (!path) return null
-    if (path.startsWith('http://') || path.startsWith('https://')) return path
-    // Remove the leading slash if present, and resolve with the API base URL
-    const cleanPath = path.replace(/^\//, '')
-    const gocApi = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '').replace(/\/api$/, '')
-    return `${gocApi}/${cleanPath}`
+  const viewReadingImage = async (id) => {
+    setImageLoadingId(id)
+    try {
+      setZoomImage(URL.createObjectURL(await layAnhChiSoDien(id, true)))
+    } catch (err) {
+      toast.error(err.message || 'Không thể mở ảnh công tơ')
+    } finally {
+      setImageLoadingId(null)
+    }
   }
 
   return (
@@ -121,38 +125,10 @@ export default function TenantMeterReadings() {
                       </td>
                       <td style={{ padding: '16px', textAlign: 'right' }}>
                         {reading.meterImagePath ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                            <div 
-                              onClick={() => setZoomImage(reading.meterImagePath)}
-                              style={{
-                                width: '38px',
-                                height: '38px',
-                                borderRadius: '4px',
-                                border: '1px solid var(--border-color)',
-                                overflow: 'hidden',
-                                cursor: 'pointer',
-                                position: 'relative',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                background: '#f1f5f9'
-                              }}
-                              title="Click để phóng to ảnh"
-                            >
-                              <img 
-                                src={layUrlHinhAnh(reading.meterImagePath)} 
-                                alt="Công tơ" 
-                                style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-                              />
-                            </div>
-                            <button
-                              onClick={() => setZoomImage(reading.meterImagePath)}
-                              className="btn-icon-only"
-                              style={{ width: '32px', height: '32px' }}
-                            >
-                              <Eye size={14} />
-                            </button>
-                          </div>
+                          <button type="button" onClick={() => viewReadingImage(reading.meterReadingId)}
+                            disabled={imageLoadingId !== null} className="btn btn-secondary btn-xs">
+                            <Eye size={14} /> {imageLoadingId === reading.meterReadingId ? 'Đang mở…' : 'Xem ảnh'}
+                          </button>
                         ) : (
                           <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>Không có ảnh</span>
                         )}
@@ -176,7 +152,7 @@ export default function TenantMeterReadings() {
             </div>
             <div style={{ display: 'flex', justifyContent: 'center', background: '#000', borderRadius: '8px', overflow: 'hidden' }}>
               <img 
-                src={layUrlHinhAnh(zoomImage)} 
+                src={zoomImage}
                 alt="Công tơ phóng to" 
                 style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }}
               />

@@ -2,11 +2,7 @@ using NhaTro.Dtos.MeterReadings;
 using NhaTro.Interfaces.Repositories;
 using NhaTro.Interfaces.Services;
 using NhaTro.Models;
-using System.Net.Http;
-using System.Text.Json;
-using System.Text;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore;
 using NhaTro.Utils;
 
 namespace NhaTro.Services
@@ -17,19 +13,10 @@ namespace NhaTro.Services
         private readonly IContractRepository _contractRepo;
         private readonly IRoomRepository _roomRepo;
         private readonly IInvoiceRepository _invoiceRepo;
+        private readonly MeterReadingImages _images;
+        private readonly ICurrentUserService _currentUser;
         private readonly IWebHostEnvironment _environment;
-        private readonly HttpClient _httpClient;
-        private readonly IConfiguration _configuration;
-        private readonly ILogger<MeterReadingService> _logger;
         private readonly IPricingSettingsService _pricingSettingsService;
-
-        private static readonly HashSet<string> AllowedImageExtensions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".jpg",
-            ".jpeg",
-            ".png",
-            ".webp"
-        };
 
         public MeterReadingService(
             IMeterReadingRepository meterRepo,
@@ -37,9 +24,8 @@ namespace NhaTro.Services
             IRoomRepository roomRepo,
             IInvoiceRepository invoiceRepo,
             IWebHostEnvironment environment,
-            HttpClient httpClient,
-            IConfiguration configuration,
-            ILogger<MeterReadingService> logger,
+            MeterReadingImages images,
+            ICurrentUserService currentUser,
             IPricingSettingsService pricingSettingsService)
         {
             _meterRepo = meterRepo;
@@ -47,9 +33,8 @@ namespace NhaTro.Services
             _roomRepo = roomRepo;
             _invoiceRepo = invoiceRepo;
             _environment = environment;
-            _httpClient = httpClient;
-            _configuration = configuration;
-            _logger = logger;
+            _images = images;
+            _currentUser = currentUser;
             _pricingSettingsService = pricingSettingsService;
         }
 
@@ -80,9 +65,14 @@ namespace NhaTro.Services
 
             var normalizedBillingMonth = NormalizeMonth(dto.BillingMonth);
             EnsureContractCoversMonth(contract, normalizedBillingMonth);
+            var draftFile = string.IsNullOrWhiteSpace(dto.ImageId) ? null
+                : _images.ValidateDraft(dto.ImageId, contract.OrganizationId, _currentUser.UserId, dto.RoomId, normalizedBillingMonth);
+            var imageReference = draftFile == null ? null : MeterReadingImages.Reference(draftFile);
             var existing = await _meterRepo.GetByContractAndMonthAsync(contract.ContractId, normalizedBillingMonth);
             if (existing != null)
             {
+                if (imageReference != null && existing.MeterImagePath == imageReference && existing.CurrentReading == dto.CurrentReading)
+                    return MapToDto(existing);
                 throw new InvalidOperationException("Đã nhập điện cho tháng này.");
             }
 
@@ -111,56 +101,86 @@ namespace NhaTro.Services
                 UnitPrice = electricPrice,
                 Amount = amount,
                 CreatedAt = DateTime.UtcNow,
-                Room = contract.Room
+                Room = contract.Room,
+                MeterImagePath = imageReference
             };
 
+            if (draftFile != null) _images.PromoteDraft(draftFile);
             await _meterRepo.AddAsync(meter);
-            await _meterRepo.SaveChangesAsync();
+            try
+            {
+                await _meterRepo.SaveChangesAsync();
+            }
+            catch (DbUpdateException) when (imageReference != null)
+            {
+                var committed = await _meterRepo.GetByContractAndMonthAsync(contract.ContractId, normalizedBillingMonth);
+                if (committed?.MeterImagePath == imageReference && committed.CurrentReading == dto.CurrentReading)
+                    return MapToDto(committed);
+                throw;
+            }
 
             return MapToDto(meter);
         }
 
-        public async Task<MeterReadingDto?> UploadImageAsync(int meterReadingId, IFormFile image)
+        public async Task<MeterReadingDto?> UploadImageAsync(int meterReadingId, IFormFile image, CancellationToken cancellationToken = default)
         {
             var meter = await _meterRepo.GetByIdAsync(meterReadingId);
-            if (meter == null)
-            {
-                return null;
-            }
+            if (meter == null) return null;
 
-            if (image == null || image.Length == 0)
-            {
-                throw new ArgumentException("Vui lòng chọn ảnh công tơ điện.");
-            }
-
-            var extension = Path.GetExtension(image.FileName);
-            if (string.IsNullOrWhiteSpace(extension) || !AllowedImageExtensions.Contains(extension))
-            {
-                throw new ArgumentException("Ảnh công tơ chỉ hỗ trợ JPG, PNG hoặc WEBP.");
-            }
-
-            var webRootPath = _environment.WebRootPath;
-            if (string.IsNullOrWhiteSpace(webRootPath))
-            {
-                webRootPath = Path.Combine(_environment.ContentRootPath, "wwwroot");
-            }
-
-            var uploadDirectory = Path.Combine(webRootPath, "uploads", "meter-readings");
-            Directory.CreateDirectory(uploadDirectory);
-
-            DeleteMeterImageIfExists(meter.MeterImagePath);
-
-            var fileName = $"{meter.MeterReadingId}-{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
-            var filePath = Path.Combine(uploadDirectory, fileName);
-            await using (var stream = File.Create(filePath))
-            {
-                await image.CopyToAsync(stream);
-            }
-
-            meter.MeterImagePath = $"uploads/meter-readings/{fileName}";
+            var upload = await MeterReadingImages.ReadUploadAsync(image, cancellationToken);
+            var oldImage = meter.MeterImagePath;
+            meter.MeterImagePath = await _images.SaveAsync(upload, cancellationToken);
             await _meterRepo.SaveChangesAsync();
-
+            _images.Delete(oldImage);
             return MapToDto(meter);
+        }
+
+        public async Task<MeterReadingImages.StoredImage?> GetImageAsync(int meterReadingId)
+        {
+            var meter = await _meterRepo.GetByIdAsync(meterReadingId);
+            return MeterReadingImages.Resolve(_environment, meter?.MeterImagePath);
+        }
+
+        public async Task<(byte[] Jpeg, string? ImageId, int? Previous)> PrepareOcrAsync(
+            MeterReadingOcrRequest request, CancellationToken cancellationToken)
+        {
+            if (request.MeterReadingId.HasValue)
+            {
+                var meter = await _meterRepo.GetByIdAsync(request.MeterReadingId.Value);
+                var stored = MeterReadingImages.Resolve(_environment, meter?.MeterImagePath);
+                if (meter == null || stored == null) throw new ArgumentException("Không tìm thấy ảnh công tơ của bản ghi.");
+                await using var stream = File.OpenRead(stored.FullPath);
+                var image = new FormFile(stream, 0, stream.Length, "image", Path.GetFileName(stored.FullPath));
+                var upload = await MeterReadingImages.ReadUploadAsync(image, cancellationToken);
+                return (upload.OcrJpeg, null, meter.PreviousReading);
+            }
+
+            if (request.RoomId.HasValue != request.BillingMonth.HasValue)
+                throw new ArgumentException("Vui lòng chọn cả phòng và kỳ ghi chỉ số điện.");
+
+            if (!request.RoomId.HasValue)
+            {
+                if (request.Image == null) throw new ArgumentException("Vui lòng chọn ảnh công tơ điện.");
+                var upload = await MeterReadingImages.ReadUploadAsync(request.Image, cancellationToken);
+                return (upload.OcrJpeg, null, request.PreviousReading);
+            }
+
+            var room = await _roomRepo.GetByIdAsync(request.RoomId.Value)
+                ?? throw new ArgumentException("Không tìm thấy phòng ghi chỉ số điện.");
+            var month = NormalizeMonth(request.BillingMonth!.Value);
+            if (month == default) throw new ArgumentException("Kỳ ghi chỉ số điện không hợp lệ.");
+            var previous = (await _meterRepo.GetLatestBeforeDateAsync(room.RoomId, ResolveMonthlyReadingDate(month)))?.CurrentReading;
+            if (!string.IsNullOrWhiteSpace(request.ImageId))
+            {
+                var fileName = _images.ValidateDraft(request.ImageId, room.OrganizationId, _currentUser.UserId, room.RoomId, month);
+                var upload = await _images.ReadDraftAsync(fileName, cancellationToken);
+                return (upload.OcrJpeg, request.ImageId, previous);
+            }
+
+            if (request.Image == null) throw new ArgumentException("Vui lòng chọn ảnh công tơ điện.");
+            var newUpload = await MeterReadingImages.ReadUploadAsync(request.Image, cancellationToken);
+            var imageId = await _images.StageAsync(newUpload, room.OrganizationId, _currentUser.UserId, room.RoomId, month, cancellationToken);
+            return (newUpload.OcrJpeg, imageId, previous);
         }
 
         public async Task<MeterReadingPreviewDto> PreviewAsync(CreateMeterReadingDto dto)
@@ -293,6 +313,7 @@ namespace NhaTro.Services
             {
                 _meterRepo.DeleteRange(meterReadings);
                 await _meterRepo.SaveChangesAsync();
+                foreach (var reading in meterReadings) _images.Delete(reading.MeterImagePath);
             }
 
             return new DeleteMeterReadingsByEndedContractDto
@@ -352,7 +373,7 @@ namespace NhaTro.Services
 
             _meterRepo.Delete(target);
             await _meterRepo.SaveChangesAsync();
-            DeleteMeterImageIfExists(target.MeterImagePath);
+            _images.Delete(target.MeterImagePath);
 
             if (target.ContractId.HasValue)
             {
@@ -489,33 +510,6 @@ namespace NhaTro.Services
             };
         }
 
-        private void DeleteMeterImageIfExists(string? relativePath)
-        {
-            if (string.IsNullOrWhiteSpace(relativePath))
-            {
-                return;
-            }
-
-            var webRootPath = _environment.WebRootPath;
-            if (string.IsNullOrWhiteSpace(webRootPath))
-            {
-                webRootPath = Path.Combine(_environment.ContentRootPath, "wwwroot");
-            }
-
-            var fullPath = Path.GetFullPath(Path.Combine(webRootPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
-            var uploadsRoot = Path.GetFullPath(Path.Combine(webRootPath, "uploads", "meter-readings"));
-            var uploadsRootWithSeparator = uploadsRoot.EndsWith(Path.DirectorySeparatorChar)
-                ? uploadsRoot
-                : uploadsRoot + Path.DirectorySeparatorChar;
-
-            if (!fullPath.StartsWith(uploadsRootWithSeparator, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
-            {
-                return;
-            }
-
-            File.Delete(fullPath);
-        }
-
         public async Task<List<MeterReadingDto>> CreateBulkAsync(CreateMeterReadingBulkDto dto)
         {
             if (dto.Readings == null || !dto.Readings.Any())
@@ -584,145 +578,5 @@ namespace NhaTro.Services
             return results.Select(MapToDto).ToList();
         }
 
-        public async Task<int?> ScanMeterImageAsync(IFormFile image)
-        {
-            var apiKey = _configuration["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-            if (string.IsNullOrWhiteSpace(apiKey))
-            {
-                _logger.LogWarning("Gemini API key is not configured.");
-                return null;
-            }
-
-            try
-            {
-                var model = (_configuration["Gemini:OcrFallbackModels"] ?? string.Empty)
-                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .FirstOrDefault()
-                    ?? _configuration["Gemini:Model"]
-                    ?? "gemini-3.5-flash";
-                var requestUrl = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent";
-                
-                using var ms = new MemoryStream();
-                await image.CopyToAsync(ms);
-                var imageBytes = ms.ToArray();
-                var base64Data = Convert.ToBase64String(imageBytes);
-
-                var body = new
-                {
-                    contents = new[]
-                    {
-                        new
-                        {
-                            parts = new object[]
-                            {
-                                new
-                                {
-                                    inlineData = new
-                                    {
-                                        mimeType = image.ContentType,
-                                        data = base64Data
-                                    }
-                                },
-                                new
-                                {
-                                    text = "Hãy đọc chỉ số điện (chỉ số tiêu thụ kWh chính, thường là dãy chữ số lớn màu đen/trắng, bỏ qua phần số thập phân nhỏ màu đỏ hoặc ký hiệu khác ở cuối) từ ảnh công tơ điện này. Chỉ trả về duy nhất một số nguyên đại diện cho chỉ số đó, không thêm bất kỳ chữ hay lời giải thích nào khác."
-                                }
-                            }
-                        }
-                    },
-                    generationConfig = new
-                    {
-                        temperature = 0.0
-                    }
-                };
-
-                var requestBody = JsonSerializer.Serialize(body);
-                HttpResponseMessage response = null!;
-                var maxRetries = 4;
-                var delayMs = 1500;
-
-                for (var attempt = 1; attempt <= maxRetries; attempt++)
-                {
-                    using var request = new HttpRequestMessage(HttpMethod.Post, requestUrl);
-                    request.Headers.Add("x-goog-api-key", apiKey);
-                    request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
-
-                    response = await _httpClient.SendAsync(request);
-
-                    if (IsTransientGeminiStatus(response.StatusCode) && attempt < maxRetries)
-                    {
-                        var retryError = await response.Content.ReadAsStringAsync();
-                        _logger.LogWarning(
-                            "Gemini OCR request returned transient status {StatusCode}. Attempt {Attempt}/{MaxRetries}. Retrying after {Delay}ms. Error: {Error}",
-                            response.StatusCode,
-                            attempt,
-                            maxRetries,
-                            delayMs,
-                            retryError);
-                        response.Dispose();
-                        await Task.Delay(delayMs);
-                        delayMs *= 2;
-                        continue;
-                    }
-
-                    break;
-                }
-
-                using var responseToDispose = response;
-                
-                if (!response.IsSuccessStatusCode)
-                {
-                    var errorText = await response.Content.ReadAsStringAsync();
-                    _logger.LogWarning("Gemini OCR request failed with status {StatusCode}: {Error}", response.StatusCode, errorText);
-                    return null;
-                }
-
-                var jsonText = await response.Content.ReadAsStringAsync();
-                
-                using var doc = JsonDocument.Parse(jsonText);
-                var root = doc.RootElement;
-                
-                if (root.TryGetProperty("candidates", out var candidates) && 
-                    candidates.ValueKind == JsonValueKind.Array && 
-                    candidates.GetArrayLength() > 0)
-                {
-                    var firstCandidate = candidates[0];
-                    if (firstCandidate.TryGetProperty("content", out var content) &&
-                        content.TryGetProperty("parts", out var parts) &&
-                        parts.ValueKind == JsonValueKind.Array &&
-                        parts.GetArrayLength() > 0)
-                    {
-                        var firstPart = parts[0];
-                        if (firstPart.TryGetProperty("text", out var text))
-                        {
-                            var valueStr = text.GetString()?.Trim();
-                            if (!string.IsNullOrWhiteSpace(valueStr))
-                            {
-                                var cleanStr = new string(valueStr.Where(char.IsDigit).ToArray());
-                                if (int.TryParse(cleanStr, out var reading))
-                                {
-                                    return reading;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Gemini OCR execution failed.");
-            }
-            return null;
-        }
-
-        private static bool IsTransientGeminiStatus(System.Net.HttpStatusCode statusCode)
-        {
-            return statusCode == System.Net.HttpStatusCode.TooManyRequests
-                || statusCode == System.Net.HttpStatusCode.RequestTimeout
-                || statusCode == System.Net.HttpStatusCode.InternalServerError
-                || statusCode == System.Net.HttpStatusCode.BadGateway
-                || statusCode == System.Net.HttpStatusCode.ServiceUnavailable
-                || statusCode == System.Net.HttpStatusCode.GatewayTimeout;
-        }
     }
 }

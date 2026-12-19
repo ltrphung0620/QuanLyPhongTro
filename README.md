@@ -2,6 +2,24 @@
 
 Hệ thống quản lý phòng trọ giúp theo dõi phòng, khách thuê, hợp đồng, chỉ số điện nước, hóa đơn, thanh toán và báo cáo.
 
+## OCR công tơ qua 9Router
+
+Khi chạy local, sao chép `.env.example` thành `.env` trong thư mục chứa `NhaTro.csproj`, rồi điền URL và API key. `BaseUrl` là URL gốc API tương thích OpenAI của 9Router, gồm `/v1` hoặc `/api/v1` tùy cấu hình của router.
+
+```dotenv
+MeterReadingOcr__BaseUrl=http://localhost:20128/v1
+MeterReadingOcr__ApiKey=<key của 9Router>
+MeterReadingOcr__Model=cx/gpt-6-luna
+```
+
+Chạy `dotnet run` từ thư mục gốc để backend đọc `.env` lúc khởi động. Biến đã đặt cho tiến trình backend được ưu tiên nếu trùng tên với biến trong file. `.env` được bỏ qua khi commit và publish.
+
+Mặc định backend gọi Responses API. Có thể đặt `MeterReadingOcr__ApiMode=chat-completions` nếu route tương ứng đã kiểm thử thành công với ảnh và Structured Outputs. Dùng model ID mà instance trả từ `/v1/models`. Đặt `MeterReadingOcr__Enabled=false` để tắt OCR và tiếp tục nhập chỉ số kèm ảnh. Chỉ đặt API key trong môi trường backend.
+
+Admin có quyền ghi chỉ số có thể gọi `GET /api/MeterReadings/ocr/status`. `not_configured` nghĩa là còn thiếu cấu hình. `model_listed` xác nhận kết nối và model trong catalog. Để xác minh vision, trong trang **Chỉ số điện nước**, thử quét hai ảnh có số khác nhau và một ảnh đã che ô số. Khi lưu chỉ số, cột **Ảnh công tơ** của đúng phòng và kỳ sẽ có nút **Xem ảnh**.
+
+Giới hạn mặc định là 30 giây cho mỗi lượt OCR và tối đa 3 lần retry sau lần đầu, bao gồm lượt đọc lại crop. Ảnh lưu tại `App_Data/meter-reading-images`. Giữ thư mục này cùng dữ liệu ứng dụng khi triển khai. Ảnh mới và ảnh cũ được xem qua API có kiểm tra quyền.
+
 ## Overview
 
 Dự án được xây dựng theo mô hình tách backend và frontend:
