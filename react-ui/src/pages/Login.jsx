@@ -8,7 +8,6 @@ import {
   EyeOff,
   KeyRound,
   Lock,
-  Mail,
   ShieldCheck,
   User,
 } from 'lucide-react'
@@ -181,18 +180,9 @@ export default function Login() {
               <span>Phiên đăng nhập của bạn được bảo mật an toàn.</span>
             </div>
 
-            <div className="auth-owner-footer">
-              <div className="auth-support-heading">
-                <strong>Liên hệ hỗ trợ/ hợp tác</strong>
-                <span>Chúng tôi luôn sẵn sàng kết nối</span>
-              </div>
-              <div className="auth-support-links">
-                <div className="auth-contact-static">
-                  <Mail size={16} />
-                  <span>hungltp206@gmail.com</span>
-                </div>
-              </div>
-            </div>
+            <p className="auth-demo-hint">
+              Sử dụng tài khoản: <strong>Demo@gmail.com</strong> và mật khẩu: <strong>demo123</strong> để đăng nhập hệ thống
+            </p>
           </div>
 
           <p className="auth-copyright">© 2026 LPH Home · Hệ thống quản lý phòng trọ</p>

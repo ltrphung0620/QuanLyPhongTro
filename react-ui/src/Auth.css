@@ -1124,65 +1124,17 @@
   color: var(--success);
 }
 
-.auth-owner-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 22px;
-  margin-top: 26px;
+.auth-demo-hint {
+  margin: 26px 0 0;
   padding: 20px 4px 0;
   border-top: 1px solid var(--border-color);
-  color: var(--text-muted);
-  font-size: 0.7rem;
-}
-
-.auth-support-heading {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  margin-bottom: 0;
-}
-
-.auth-support-heading strong {
-  color: var(--text-primary);
+  color: var(--text-secondary);
   font-size: 0.75rem;
+  line-height: 1.5;
 }
 
-.auth-support-heading span {
-  color: var(--text-muted);
-  font-size: 0.64rem;
-}
-
-.auth-support-links {
-  display: block;
-}
-
-.auth-owner-footer a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.auth-contact-static {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 0 6px;
-  color: var(--text-secondary);
-  font-size: 0.68rem;
-  font-weight: 700;
-}
-
-.auth-contact-static svg {
-  color: var(--accent);
-}
-
-.auth-owner-footer a:hover {
-  color: var(--accent);
+.auth-demo-hint strong {
+  color: var(--text-primary);
 }
 
 .auth-copyright {
@@ -1389,7 +1341,7 @@
     min-height: 50px;
   }
 
-  .auth-owner-footer {
+  .auth-demo-hint {
     margin-top: 20px;
     padding-top: 16px;
   }
@@ -1541,16 +1493,6 @@
     font-size: 2rem;
   }
 
-  .auth-owner-footer > div {
-    flex-direction: column;
-  }
-
-  .auth-owner-footer {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 9px;
-  }
-
   .auth-copyright {
     margin-top: 16px;
   }
@@ -1643,18 +1585,9 @@
     font-size: 0.58rem;
   }
 
-  .auth-owner-footer {
+  .auth-demo-hint {
     margin-top: 10px;
     padding-top: 9px;
-  }
-
-  .auth-support-heading {
-    margin-bottom: 6px;
-  }
-
-  .auth-contact-static {
-    padding-block: 3px 5px;
-    font-size: 0.62rem;
   }
 
   .auth-copyright {
@@ -1664,12 +1597,11 @@
 
 @media (max-height: 540px) {
   .auth-card-ornament,
-  .auth-security-note,
-  .auth-support-heading {
+  .auth-security-note {
     display: none;
   }
 
-  .auth-owner-footer {
+  .auth-demo-hint {
     margin-top: 8px;
   }
 }
