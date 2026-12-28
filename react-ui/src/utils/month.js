@@ -8,6 +8,12 @@ export function getCurrentMonthValue(date = new Date()) {
   return getMonthValue(date)
 }
 
+export function formatMonth(value) {
+  if (!value) return ''
+  const [year, month] = value.split('-')
+  return `${month}/${year}`
+}
+
 export function getPreviousMonthValue(date = new Date()) {
   return getMonthValue(new Date(date.getFullYear(), date.getMonth() - 1, 1))
 }

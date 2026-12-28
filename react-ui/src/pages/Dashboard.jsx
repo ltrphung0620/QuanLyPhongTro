@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react'
+import { MonthInput } from '../components/CalendarInput'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { 
   TrendingUp, 
@@ -18,6 +19,7 @@ import { layBaoCaoThang, layDanhSachPhong } from '../api'
 import './Dashboard.css'
 import { getCurrentMonthValue } from '../utils/month'
 import { sortByRoomCode } from '../utils/roomSort'
+import { summarizeInvoices } from '../utils/invoicePayment'
 import { useAuth } from '../context/AuthContext'
 
 export default function Dashboard() {
@@ -38,7 +40,6 @@ export default function Dashboard() {
     phongDaThue: 0,
     tileLapDay: 0,
     hoaDonDaThanhToan: 0,
-    hoaDonChuaThanhToan: 0,
     tongSoHoaDon: 0,
     tongTienDaThu: 0,
     tongTienChuaThu: 0,
@@ -47,7 +48,10 @@ export default function Dashboard() {
   
   const [danhSachPhong, setDanhSachPhong] = useState([])
 
-  const taiDuLieu = async () => {
+  const latestRequest = useRef(null)
+  const taiDuLieu = useCallback(async () => {
+    const request = Symbol()
+    latestRequest.current = request
     setLoading(true)
     setError(null)
     try {
@@ -56,6 +60,7 @@ export default function Dashboard() {
         layDanhSachPhong()
       ])
       
+      if (request !== latestRequest.current) return
       setDanhSachPhong(sortByRoomCode(DSPhong))
       
       // Calculate room occupancy
@@ -63,65 +68,41 @@ export default function Dashboard() {
       const phongDaThue = DSPhong.filter(p => (p.status || '').toLowerCase() === 'occupied' || p.isOccupied === true).length
       const tileLapDay = tongPhong > 0 ? Math.round((phongDaThue / tongPhong) * 100) : 0
       
-      // Process payment status items
-      const dsHoaDon = baoCao.trangThaiThanhToan || []
-      const resolveRoomCode = (roomId) => DSPhong.find(p => p.roomId === roomId)?.roomCode || `Phòng #${roomId}`
-      const tongSoHoaDon = dsHoaDon.length
-      const hoaDonDaThanhToan = dsHoaDon.filter(h => (h.status || '').toLowerCase() === 'paid').length
-      const hoaDonChuaThanhToan = tongSoHoaDon - hoaDonDaThanhToan
-      
-      const tongTienDaThu = dsHoaDon
-        .filter(h => (h.status || '').toLowerCase() === 'paid')
-        .reduce((sum, h) => sum + h.totalAmount, 0)
-        
-      const tongTienChuaThu = dsHoaDon
-        .filter(h => (h.status || '').toLowerCase() !== 'paid')
-        .reduce((sum, h) => sum + h.totalAmount, 0)
-        
-      const danhSachChuaThu = sortByRoomCode(
-        dsHoaDon.filter(h => (h.status || '').toLowerCase() !== 'paid'),
-        h => h.roomCode || resolveRoomCode(h.roomId)
-      )
-
+      const payment = summarizeInvoices(baoCao.trangThaiThanhToan || [])
+      const depositRevenue = baoCao.doanhThu?.depositRevenue ?? 0
+      const extraIncome = baoCao.doanhThu?.extraIncome ?? 0
+      const resolveRoomCode = (id) => DSPhong.find(p => p.roomId === id)?.roomCode || `Phòng #${id}`
       setStats({
-        doanhThu: baoCao.doanhThu?.totalRevenue || 0,
-        paidInvoicesRevenue: baoCao.doanhThu?.paidInvoicesRevenue || 0,
-        depositRevenue: baoCao.doanhThu?.depositRevenue || 0,
-        extraIncome: baoCao.doanhThu?.extraIncome || 0,
-        chiPhi: baoCao.chiPhi?.totalExpense || 0,
-        loiNhuan: baoCao.loiNhuan?.profitLoss || 0,
+        ...payment,
+        danhSachChuaThu: sortByRoomCode(payment.danhSachChuaThu, h => resolveRoomCode(h.roomId)),
+        doanhThu: payment.tongTienDaThu + depositRevenue + extraIncome,
+        paidInvoicesRevenue: payment.tongTienDaThu,
+        depositRevenue,
+        extraIncome,
+        chiPhi: baoCao.chiPhi?.totalExpense ?? 0,
+        loiNhuan: baoCao.loiNhuan?.profitLoss ?? 0,
         tongPhong,
         phongDaThue,
-        tileLapDay,
-        hoaDonDaThanhToan,
-        hoaDonChuaThanhToan,
-        tongSoHoaDon,
-        tongTienDaThu,
-        tongTienChuaThu,
-        danhSachChuaThu
+        tileLapDay
       })
     } catch (err) {
+      if (request !== latestRequest.current) return
       console.error(err)
       setError(err.message || 'Không thể tải báo cáo cho tháng này')
     } finally {
-      setLoading(false)
+      if (request === latestRequest.current) setLoading(false)
     }
-  }
-
-  useEffect(() => {
-    taiDuLieu()
   }, [thang])
 
   useEffect(() => {
-    const handleRealtimeEvent = (event) => {
-      // Auto refresh dashboard on system updates
-      taiDuLieu()
-    }
-    window.addEventListener('realtime-event', handleRealtimeEvent)
+    const timer = setTimeout(taiDuLieu, 0)
+    window.addEventListener('realtime-event', taiDuLieu)
     return () => {
-      window.removeEventListener('realtime-event', handleRealtimeEvent)
+      clearTimeout(timer)
+      latestRequest.current = null
+      window.removeEventListener('realtime-event', taiDuLieu)
     }
-  }, [thang])
+  }, [taiDuLieu])
 
   const dinhDangTien = (so) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(so)
@@ -130,7 +111,8 @@ export default function Dashboard() {
   const activeOrganization = user?.activeOrganization || user?.organization
   const orgIdentity = `${activeOrganization?.name || ''} ${activeOrganization?.code || ''}`.toLowerCase()
   const isNhaTro110 = orgIdentity.includes('110')
-  const splitProfitAmount = stats.loiNhuan / 2
+  const splitProfitAmount = Math.round(stats.loiNhuan / 2)
+  const cashBalance = stats.doanhThu - stats.chiPhi
 
   const timTenPhong = (roomId) => {
     const phong = danhSachPhong.find(p => p.roomId === roomId)
@@ -139,10 +121,12 @@ export default function Dashboard() {
 
   // Calculate percentage of money collected
   const totalInvoiceAmount = stats.tongTienDaThu + stats.tongTienChuaThu
-  const tileThuTien = totalInvoiceAmount > 0 ? Math.round((stats.tongTienDaThu / totalInvoiceAmount) * 100) : 0
+  const tileThuTien = totalInvoiceAmount > 0
+    ? Math.min(stats.tongTienChuaThu > 0 ? 99.9 : 100, Math.round(stats.tongTienDaThu / totalInvoiceAmount * 1000) / 10)
+    : 0
 
   return (
-    <div className="page-body">
+    <div className="page-body dashboard-page">
       <div className="dashboard-header-bar">
         <div className="header-title-section">
           <h1>Tổng Quan</h1>
@@ -151,12 +135,11 @@ export default function Dashboard() {
         
         <div className="month-picker-container">
           <label htmlFor="month-select" className="month-label">Chọn kỳ báo cáo:</label>
-          <input 
-            type="month" 
+          <MonthInput
             id="month-select" 
             className="month-input"
             value={thang} 
-            onChange={(e) => setThang(e.target.value)} 
+            onChange={setThang}
           />
         </div>
       </div>
@@ -168,7 +151,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {loading ? (
+      {error ? null : loading ? (
         <div className="loading-container">
           <div className="spinner"></div>
           <span>Đang tải báo cáo phân tích...</span>
@@ -190,7 +173,7 @@ export default function Dashboard() {
                 <ArrowRight size={16} className="arrow-hover" />
               </Link>
 
-              <Link to="/invoices" className="action-button-card">
+              <Link to={`/invoices?month=${thang}`} className="action-button-card">
                 <div className="action-icon-wrapper">
                   <Receipt size={20} />
                 </div>
@@ -229,19 +212,17 @@ export default function Dashboard() {
           <div className="stat-grid">
             <div className="dashboard-card stat-card">
               <div className="stat-header">
-                <span className="stat-title">Doanh Thu Thực Thu</span>
+                <span className="stat-title">Tổng thực thu</span>
                 <div className="stat-icon-bg revenue">
                   <TrendingUp size={18} />
                 </div>
               </div>
               <div className="stat-value">{dinhDangTien(stats.doanhThu)}</div>
-              <div className="stat-breakdown">
-                <span>Hóa đơn: {dinhDangTien(stats.paidInvoicesRevenue)}</span>
-                <span>•</span>
-                <span>Tiền cọc: {dinhDangTien(stats.depositRevenue)}</span>
-                <span>•</span>
-                <span>Phát sinh: {dinhDangTien(stats.extraIncome)}</span>
-              </div>
+              <dl className="stat-receipts">
+                <div><dt>Hóa đơn</dt><dd>{dinhDangTien(stats.paidInvoicesRevenue)}</dd></div>
+                <div><dt>Tiền cọc</dt><dd>{dinhDangTien(stats.depositRevenue)}</dd></div>
+                <div><dt>Phát sinh</dt><dd>{dinhDangTien(stats.extraIncome)}</dd></div>
+              </dl>
             </div>
 
             <div className="dashboard-card stat-card">
@@ -259,8 +240,8 @@ export default function Dashboard() {
 
             <div className="dashboard-card stat-card">
               <div className="stat-header">
-                <span className="stat-title">Lợi Nhuận Thuần</span>
-                <div className={`stat-icon-bg profit ${stats.loiNhuan >= 0 ? 'positive' : 'negative'}`}>
+                <span className="stat-title">{isNhaTro110 ? 'Chia lợi nhuận dự tính' : 'Chênh lệch thu chi'}</span>
+                <div className={`stat-icon-bg profit ${(isNhaTro110 ? stats.loiNhuan : cashBalance) >= 0 ? 'positive' : 'negative'}`}>
                   <DollarSign size={18} />
                 </div>
               </div>
@@ -272,16 +253,14 @@ export default function Dashboard() {
                   </div>
                   <div className="profit-split-row">
                     <span>Ông bà</span>
-                    <strong>{dinhDangTien(splitProfitAmount)}</strong>
+                    <strong>{dinhDangTien(stats.loiNhuan - splitProfitAmount)}</strong>
                   </div>
                 </div>
               ) : (
                 <>
-                  <div className="stat-value">{dinhDangTien(stats.loiNhuan)}</div>
+                  <div className="stat-value">{dinhDangTien(cashBalance)}</div>
                   <div className="stat-breakdown">
-                    <span className={stats.loiNhuan >= 0 ? 'text-success' : 'text-danger'}>
-                      {stats.loiNhuan >= 0 ? 'Dòng tiền dương' : 'Dòng tiền âm'}
-                    </span>
+                    <span>Thực thu gồm tiền cọc, trừ chi phí</span>
                   </div>
                 </>
               )}
@@ -289,7 +268,7 @@ export default function Dashboard() {
 
             <div className="dashboard-card stat-card">
               <div className="stat-header">
-                <span className="stat-title">Tỉ Lệ Lấp Đầy</span>
+                <span className="stat-title">Lấp đầy hiện tại</span>
                 <div className="stat-icon-bg occupancy">
                   <Home size={18} />
                 </div>
@@ -312,7 +291,7 @@ export default function Dashboard() {
                     <div className="progress-bar-fill" style={{ width: `${tileThuTien}%` }}></div>
                   </div>
                   <div className="progress-percentage-label">
-                    <span>Đã thu <strong>{tileThuTien}%</strong> tổng tiền</span>
+                    <span>Đã thu <strong>{tileThuTien.toLocaleString('vi-VN')}%</strong> tổng tiền</span>
                   </div>
                 </div>
 
@@ -326,7 +305,7 @@ export default function Dashboard() {
                     <span className="breakdown-value text-warning">{dinhDangTien(stats.tongTienChuaThu)}</span>
                   </div>
                   <div className="breakdown-item">
-                    <span className="breakdown-label">Hóa đơn đã thanh toán:</span>
+                    <span className="breakdown-label">Hóa đơn đã thu đủ:</span>
                     <span className="breakdown-value">{stats.hoaDonDaThanhToan} / {stats.tongSoHoaDon}</span>
                   </div>
                 </div>
@@ -336,8 +315,8 @@ export default function Dashboard() {
             {/* Unpaid Invoices List */}
             <div className="dashboard-card unpaid-list-card">
               <div className="card-header-flex">
-                <h3 className="section-title">Hóa Đơn Chưa Thu Tiền ({stats.danhSachChuaThu.length})</h3>
-                <Link to="/invoices" className="btn-link">Tất cả hóa đơn <ArrowRight size={14} /></Link>
+                <h3 className="section-title">Hóa đơn còn phải thu ({stats.danhSachChuaThu.length})</h3>
+                <Link to={`/invoices?month=${thang}`} className="btn-link">Tất cả hóa đơn <ArrowRight size={14} /></Link>
               </div>
 
               {stats.danhSachChuaThu.length === 0 ? (
@@ -354,21 +333,21 @@ export default function Dashboard() {
                         <div className="room-badge">{timTenPhong(hd.roomId)}</div>
                         <div className="unpaid-item-info">
                           <h4>Mã thanh toán: {hd.paymentCode || `HD #${hd.invoiceId}`}</h4>
-                          <span>Kỳ hóa đơn: {hd.billingMonth ? hd.billingMonth.substring(0, 7) : thang}</span>
+                          <span>{hd.invoiceType === 'final' ? 'Quyết toán' : 'Kỳ hóa đơn'}: {(hd.billingMonth || thang).slice(0, 7).split('-').reverse().join('/')}</span>
                         </div>
                       </div>
                       <div className="unpaid-item-right">
-                        <span className="unpaid-amount">{dinhDangTien(hd.totalAmount)}</span>
+                        <span className="unpaid-amount">{dinhDangTien(hd.payment.remaining)}</span>
                         <span className="status-indicator-mini warning">
                           <Clock size={12} />
-                          Chưa thu
+                          {hd.payment.state === 'partial' ? 'Thu thiếu' : 'Chưa thu'}
                         </span>
                       </div>
                     </div>
                   ))}
                   {stats.danhSachChuaThu.length > 5 && (
                     <div className="more-items-indicator">
-                      và {stats.danhSachChuaThu.length - 5} hóa đơn chưa thu tiền khác.
+                      và {stats.danhSachChuaThu.length - 5} hóa đơn khác còn phải thu.
                     </div>
                   )}
                 </div>

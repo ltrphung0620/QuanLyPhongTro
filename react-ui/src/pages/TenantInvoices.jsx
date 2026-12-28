@@ -3,6 +3,7 @@ import { FileText, Download, Eye, Calendar, DollarSign, RefreshCw, AlertCircle, 
 import { layHoaDonTenant, taiPdfHoaDonTenant } from '../api'
 import { useNotification } from '../context/NotificationContext'
 import { buildInvoicePaymentContent, buildInvoiceQrUrl } from '../utils/bankQr'
+import InvoicePaymentStatus from '../components/InvoicePaymentStatus'
 import { sortByRoomCode } from '../utils/roomSort'
 
 export default function TenantInvoices() {
@@ -114,7 +115,7 @@ export default function TenantInvoices() {
           overflow: 'hidden'
         }}>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <table className="responsive-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
               <thead>
                 <tr style={{ background: 'var(--bg-primary, #f8fafc)', borderBottom: '1px solid var(--border-color)' }}>
                   <th style={{ padding: '14px 16px', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Kỳ hóa đơn</th>
@@ -133,32 +134,22 @@ export default function TenantInvoices() {
                 ) : (
                   invoices.map((inv) => (
                     <tr key={inv.invoiceId} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ padding: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      <td data-label="Kỳ hóa đơn" style={{ padding: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
                         Tháng {formatMonth(inv.billingMonth)}
                       </td>
-                      <td style={{ padding: '16px', color: 'var(--text-primary)', fontWeight: 500 }}>
+                      <td data-label="Phòng" style={{ padding: '16px', color: 'var(--text-primary)', fontWeight: 500 }}>
                         {inv.roomCode || 'N/A'}
                       </td>
-                      <td style={{ padding: '16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                      <td data-label="Thời gian tính tiền" style={{ padding: '16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                         {formatDate(inv.fromDate)} - {formatDate(inv.toDate)}
                       </td>
-                      <td style={{ padding: '16px', fontWeight: 700, color: 'var(--primary-color, #3b82f6)' }}>
+                      <td data-label="Tổng tiền thanh toán" style={{ padding: '16px', fontWeight: 700, color: 'var(--primary-color, #3b82f6)' }}>
                         {formatVnd(inv.totalAmount)}
                       </td>
-                      <td style={{ padding: '16px' }}>
-                        <span style={{
-                          display: 'inline-flex',
-                          padding: '4px 8px',
-                          borderRadius: '12px',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          background: inv.status === 'paid' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                          color: inv.status === 'paid' ? 'var(--text-success, #22c55e)' : 'var(--text-danger, #ef4444)'
-                        }}>
-                          {inv.status === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}
-                        </span>
+                      <td data-label="Trạng thái" style={{ padding: '16px' }}>
+                        <InvoicePaymentStatus invoice={inv} />
                       </td>
-                      <td style={{ padding: '16px', textAlign: 'right' }}>
+                      <td data-label="Thao tác" style={{ padding: '16px', textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '8px' }}>
                           <button
                             className="btn btn-secondary btn-sm"
@@ -207,24 +198,9 @@ export default function TenantInvoices() {
             </div>
             <div className="modal-body" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
               
-              {/* Payment Status banner */}
-              <div style={{
-                background: selectedInvoice.status === 'paid' ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
-                border: selectedInvoice.status === 'paid' ? '1px solid rgba(34, 197, 94, 0.2)' : '1px solid rgba(239, 68, 68, 0.2)',
-                borderRadius: '8px',
-                padding: '12px 16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}>
-                <span style={{ fontSize: '0.88rem', fontWeight: 500, color: 'var(--text-primary)' }}>Trạng thái thanh toán</span>
-                <span style={{
-                  fontWeight: 700,
-                  fontSize: '0.9rem',
-                  color: selectedInvoice.status === 'paid' ? 'var(--text-success, #22c55e)' : 'var(--text-danger, #ef4444)'
-                }}>
-                  {selectedInvoice.status === 'paid' ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}
-                </span>
+              <div className="tenant-payment-summary">
+                <strong>Trạng thái thanh toán</strong>
+                <InvoicePaymentStatus invoice={selectedInvoice} />
               </div>
 
               {/* Bill Details List */}
@@ -288,6 +264,12 @@ export default function TenantInvoices() {
                   </div>
                 )}
 
+                {selectedInvoice.depositDebtAmount > 0 && (
+                  <div className="tenant-payment-summary">
+                    <span>Tiền cọc còn thiếu</span>
+                    <strong>{formatVnd(selectedInvoice.depositDebtAmount)}</strong>
+                  </div>
+                )}
                 {selectedInvoice.debtAmount > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
                     <span style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>Nợ cũ chưa trả</span>
@@ -304,7 +286,7 @@ export default function TenantInvoices() {
                   borderRadius: '8px',
                   marginTop: '8px'
                 }}>
-                  <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>Tổng cộng cần trả</span>
+                  <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>Tổng hóa đơn</span>
                   <span style={{ fontWeight: 800, color: 'var(--primary-color, #3b82f6)', fontSize: '1.1rem' }}>
                     {formatVnd(selectedInvoice.totalAmount)}
                   </span>

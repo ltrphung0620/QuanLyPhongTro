@@ -1,3 +1,4 @@
+import { DateInput, MonthInput } from '../components/CalendarInput'
 import React, { useState, useEffect } from 'react'
 import { 
   History, 
@@ -30,7 +31,7 @@ import {
 } from '../api'
 import './Payments.css'
 import { useNotification } from '../context/NotificationContext'
-import { getCurrentMonthValue } from '../utils/month'
+import { formatMonth, getCurrentMonthValue } from '../utils/month'
 import { sortByRoomCode } from '../utils/roomSort'
 
 const FIXED_MONTHLY_EXPENSE_ITEMS = [
@@ -349,7 +350,8 @@ export default function Payments() {
   const filteredLedger = [...filteredFixedLedger, ...filteredNormalLedger]
 
   const filteredBank = bankTransactions.filter(tx => {
-    const query = searchQuery.toLowerCase()
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return true
     return (
       (tx.content && tx.content.toLowerCase().includes(query)) ||
       (tx.paymentCode && tx.paymentCode.toLowerCase().includes(query)) ||
@@ -369,11 +371,10 @@ export default function Payments() {
           {activeTab === 'ledger' && (
             <>
               <div className="month-picker-container">
-                <input 
-                  type="month" 
-                  className="month-input"
+                <MonthInput
+                  className="month-input" aria-label="Kỳ thu chi"
                   value={thang} 
-                  onChange={(e) => setThang(e.target.value)} 
+                  onChange={setThang}
                 />
               </div>
 
@@ -438,7 +439,7 @@ export default function Payments() {
               </div>
             ) : (
               <div className="table-container">
-                <table className="custom-table">
+                <table className="responsive-table custom-table">
                   <thead>
                     <tr>
                       <th>Khoản thu/chi</th>
@@ -452,7 +453,7 @@ export default function Payments() {
                   <tbody>
                     {filteredLedger.map((tx) => (
                       <tr key={tx.transactionId}>
-                        <td>
+                        <td data-label="Khoản thu/chi">
                           <div className="ledger-item-cell">
                             {tx.transactionDirection === 'income' ? (
                               <div className="dir-icon-bg income" title="Thu nhập"><ArrowDownLeft size={14} /></div>
@@ -465,21 +466,21 @@ export default function Payments() {
                             </div>
                           </div>
                         </td>
-                        <td>{tx.relatedRoomCode || <span className="text-muted">—</span>}</td>
-                        <td>
+                        <td data-label="Phòng">{tx.relatedRoomCode || <span className="text-muted">—</span>}</td>
+                        <td data-label="Số tiền">
                           <span className={tx.transactionDirection === 'income' ? 'text-success font-bold' : 'text-danger font-bold'}>
                             {tx.transactionDirection === 'income' ? '+' : '-'}{dinhDangTien(tx.amount)}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Ngày phát sinh">
                           <span className="date-cell">
                             {new Date(tx.transactionDate).toLocaleDateString('vi-VN')}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Ghi chú">
                           <span className="desc-cell-txt">{tx.description || <span className="text-muted">—</span>}</span>
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td data-label="Thao tác" style={{ textAlign: 'right' }}>
                           <div className="invoice-actions-flex">
                             <button
                               className="btn-card-edit"
@@ -513,7 +514,7 @@ export default function Payments() {
               </div>
             ) : (
               <div className="table-container">
-                <table className="custom-table">
+                <table className="responsive-table custom-table">
                   <thead>
                     <tr>
                       <th>Ngân hàng / GD ID</th>
@@ -528,44 +529,49 @@ export default function Payments() {
                   <tbody>
                     {filteredBank.map((tx) => (
                       <tr key={tx.paymentTransactionId}>
-                        <td>
+                        <td data-label="Ngân hàng / GD ID">
                           <div className="bank-provider-cell">
                             <strong>{tx.provider || 'SePay'}</strong>
                             <span className="subtext">GD: {tx.providerTransactionId}</span>
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Nội dung chuyển khoản">
                           <span className="bank-content-txt" title={tx.content}>{tx.content}</span>
                         </td>
-                        <td>
+                        <td data-label="Mã thanh toán">
                           <span className="payment-code-lbl">{tx.paymentCode || 'N/A'}</span>
                         </td>
-                        <td>
-                          <strong className="text-success">+{dinhDangTien(tx.transferAmount)}</strong>
+                        <td data-label="Số tiền chuyển">
+                          <strong className={tx.transferType === 'out' ? 'text-danger' : 'text-success'}>
+                            {tx.transferAmount == null ? '—' : (tx.transferType === 'out' ? '−' : '+') + dinhDangTien(Math.abs(tx.transferAmount))}
+                          </strong>
                         </td>
-                        <td>
+                        <td data-label="Ngày chuyển">
                           <span className="date-cell">
                             {tx.transactionDate ? new Date(tx.transactionDate).toLocaleString('vi-VN') : ''}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Trạng thái đối soát">
                           {tx.processStatus === 'paid' ? (
                             <div className="reconcile-status-badge success">
                               <CheckCircle2 size={12} />
-                              <span>Đã đối soát (HD #{tx.matchedInvoiceId})</span>
+                              <span>Đã đối soát{tx.matchedInvoiceId && ' (HĐ #' + tx.matchedInvoiceId + ')'}</span>
                             </div>
                           ) : (
                             <div className="reconcile-status-badge pending">
                               <Clock size={12} />
-                              <span>Chờ đối soát</span>
+                              <span>{tx.transferType === 'out' ? 'Chuyển đi' : ({
+                                failed: 'Đối soát thất bại', matched: 'Đã khớp', ignored: 'Bỏ qua'
+                              }[tx.processStatus] || 'Chờ đối soát')}</span>
                             </div>
                           )}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td data-label="Thao tác" style={{ textAlign: 'right' }}>
                           <div className="invoice-actions-flex">
                             {tx.processStatus !== 'paid' && (
                               <button 
                                 className="btn btn-success btn-xs"
+                                disabled={tx.transferType === 'out'}
                                 onClick={() => handleOpenReconcile(tx)}
                                 title="Đối soát thủ công"
                               >
@@ -660,13 +666,12 @@ export default function Payments() {
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="tx-date">Ngày phát sinh *</label>
-                    <input 
-                      type="date" 
+                    <DateInput
                       id="tx-date" 
                       className="form-control"
                       required
                       value={ledgerForm.transactionDate}
-                      onChange={(e) => setLedgerForm({...ledgerForm, transactionDate: e.target.value})}
+                      onChange={transactionDate => setLedgerForm({ ...ledgerForm, transactionDate })}
                     />
                   </div>
                 </div>
@@ -763,7 +768,7 @@ export default function Payments() {
                     <option value="">-- Chọn hóa đơn công nợ --</option>
                     {unpaidInvoices.map(inv => (
                       <option key={inv.invoiceId} value={inv.invoiceId}>
-                        Phòng {inv.roomCode} - Cần thu: {dinhDangTien(inv.totalAmount)} (Kỳ {inv.billingMonth})
+                        Phòng {inv.roomCode} - Cần thu: {dinhDangTien(inv.totalAmount)} (Kỳ {formatMonth(inv.billingMonth)})
                       </option>
                     ))}
                   </select>

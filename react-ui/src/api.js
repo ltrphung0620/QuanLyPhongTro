@@ -1,6 +1,12 @@
 const macDinhApi = '/api'
 const gocApi = (import.meta.env.VITE_API_BASE_URL || macDinhApi).replace(/\/$/, '')
 
+export function layUrlHinhAnh(path) {
+  if (!path) return null
+  if (/^https?:\/\//i.test(path)) return path
+  return gocApi.replace(/\/api$/, '') + '/' + path.replace(/^\/+/, '')
+}
+
 function taoQuery(params = {}) {
   const query = new URLSearchParams()
 
@@ -295,7 +301,7 @@ export async function downloadInvoiceImage(id) {
   return response.blob()
 }
 
-export async function downloadInvoiceImagesZip(month, status = null) {
+export async function downloadInvoiceImagesZip(month, status = null, collection = null, search = null) {
   const token = localStorage.getItem('token')
   const activeOrgId = localStorage.getItem('activeOrganizationId')
   const headers = {
@@ -307,7 +313,7 @@ export async function downloadInvoiceImagesZip(month, status = null) {
     headers['X-Organization-Id'] = activeOrgId
   }
 
-  const response = await fetch(`${gocApi}/Invoices/images.zip${taoQuery({ month, status })}`, {
+  const response = await fetch(`${gocApi}/Invoices/images.zip${taoQuery({ month, status, collection, search })}`, {
     headers
   })
 
@@ -461,11 +467,12 @@ export function suaHoaDon(id, dto) {
 // REPORTS APIs
 // ===================================================================
 export async function layBaoCaoThang(thang) {
+  const month = `${thang}-01`
   const [doanhThu, chiPhi, loiNhuan, trangThaiThanhToan] = await Promise.all([
-    goiApi('/Reports/monthly-revenue', { month: thang }),
-    goiApi('/Reports/monthly-expense', { month: thang }),
-    goiApi('/Reports/monthly-profit-loss', { month: thang }),
-    goiApi('/Reports/payment-status', { month: thang }),
+    goiApi('/Reports/monthly-revenue', { month }),
+    goiApi('/Reports/monthly-expense', { month }),
+    goiApi('/Reports/monthly-profit-loss', { month }),
+    goiApi('/Reports/payment-status', { month }),
   ])
 
   return {

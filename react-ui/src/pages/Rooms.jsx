@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { 
   Home, 
@@ -34,6 +34,7 @@ export default function Rooms() {
   const [searchQuery, setSearchQuery] = useState('')
   
   // Drawer state
+  const drawerRequest = useRef(0)
   const [activeRoom, setActiveRoom] = useState(null)
   const [drawerLoading, setDrawerLoading] = useState(false)
   const [activeContract, setActiveContract] = useState(null)
@@ -57,6 +58,7 @@ export default function Rooms() {
     try {
       const data = await layDanhSachPhong()
       setRooms(sortByRoomCode(data))
+      return data
     } catch (err) {
       console.error(err)
       setError(err.message || 'Không thể tải danh sách phòng')
@@ -71,19 +73,19 @@ export default function Rooms() {
 
   // Open drawer and load contract details if occupied
   const handleRoomClick = async (room) => {
+    const request = ++drawerRequest.current
     setActiveRoom(room)
     setActiveContract(null)
     
+    setDrawerLoading(room.status === 'occupied')
     if (room.status === 'occupied') {
-      setDrawerLoading(true)
       try {
         const contract = await layHopDongActiveCuaPhong(room.roomCode)
-        setActiveContract(contract)
+        if (request === drawerRequest.current) setActiveContract(contract)
       } catch (err) {
         console.warn('Không tìm thấy hợp đồng đang hoạt động cho phòng này:', err)
-        setActiveContract(null)
       } finally {
-        setDrawerLoading(false)
+        if (request === drawerRequest.current) setDrawerLoading(false)
       }
     }
   }
@@ -144,11 +146,11 @@ export default function Rooms() {
       
       setModalOpen(false)
       // Reload rooms and update active room if open
-      await taiDanhSachPhong()
+      const freshRooms = await taiDanhSachPhong()
       if (activeRoom && activeRoom.roomId === editRoomId) {
         // Refresh active room details
-        const updated = rooms.find(r => r.roomId === editRoomId)
-        if (updated) setActiveRoom(updated)
+        const updated = freshRooms?.find(r => r.roomId === editRoomId)
+        if (updated) await handleRoomClick(updated)
       }
     } catch (err) {
       console.error(err)
@@ -221,12 +223,6 @@ export default function Rooms() {
             onClick={() => setSelectedStatus('occupied')}
           >
             Đang thuê ({rooms.filter(r => r.status === 'occupied').length})
-          </button>
-          <button 
-            className={`filter-tab ${selectedStatus === 'maintenance' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('maintenance')}
-          >
-            Bảo trì ({rooms.filter(r => r.status === 'maintenance').length})
           </button>
         </div>
 
@@ -353,7 +349,7 @@ export default function Rooms() {
                         <div>
                           <label>Thời hạn thuê</label>
                           <span>
-                            {activeContract.startDate ? new Date(activeContract.startDate).toLocaleDateString('vi-VN') : 'N/A'} - {activeContract.endDate ? new Date(activeContract.endDate).toLocaleDateString('vi-VN') : 'Dài hạn'}
+                            {activeContract.startDate ? new Date(activeContract.startDate).toLocaleDateString('vi-VN') : 'N/A'} - {activeContract.expectedEndDate ? new Date(activeContract.expectedEndDate).toLocaleDateString('vi-VN') : 'Dài hạn'}
                           </span>
                         </div>
                       </div>
@@ -362,15 +358,15 @@ export default function Rooms() {
                         <DollarSign size={16} className="field-icon" />
                         <div>
                           <label>Giá thuê thỏa thuận</label>
-                          <span>{dinhDangTien(activeContract.rentalPrice)}/tháng</span>
+                          <span>{dinhDangTien(activeContract.actualRoomPrice)}/tháng</span>
                         </div>
                       </div>
 
                       <div className="contract-field">
                         <CheckCircle2 size={16} className="field-icon" />
                         <div>
-                          <label>Tiền cọc giữ chỗ</label>
-                          <span>{dinhDangTien(activeContract.depositAmount)}</span>
+                          <label>Tiền cọc đã nhận / thỏa thuận</label>
+                          <span>{dinhDangTien(activeContract.depositPaidAmount)} / {dinhDangTien(activeContract.depositAmount)}</span>
                         </div>
                       </div>
                       
@@ -477,7 +473,6 @@ export default function Rooms() {
                   >
                     <option value="vacant">Trống (Sẵn sàng cho thuê)</option>
                     <option value="occupied">Đang thuê</option>
-                    <option value="maintenance">Đang bảo trì/sửa chữa</option>
                   </select>
                 </div>
               </div>
