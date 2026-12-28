@@ -106,11 +106,29 @@ namespace NhaTro.Controllers
         [HttpGet("images.zip")]
         public async Task<IActionResult> DownloadImagesZip(
             [FromQuery] DateOnly? month,
-            [FromQuery] string? status = null)
+            [FromQuery] string? status = null,
+            [FromQuery] string? collection = null,
+            [FromQuery] string? search = null)
         {
             try
             {
                 var invoices = await _service.GetAllAsync(null, month, status);
+                if (!string.IsNullOrWhiteSpace(collection))
+                {
+                    invoices = invoices.Where(invoice =>
+                    {
+                        var paid = invoice.Status == "paid" ? invoice.PaidAmount ?? invoice.TotalAmount : 0m;
+                        var state = paid > 0 && paid < invoice.TotalAmount ? "partial"
+                            : invoice.Status == "paid" && paid >= invoice.TotalAmount ? "paid" : "unpaid";
+                        return state == collection;
+                    }).ToList();
+                }
+                if (!string.IsNullOrWhiteSpace(search))
+                {
+                    var query = search.Trim();
+                    invoices = invoices.Where(i => i.RoomCode?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+                        || i.TenantName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true).ToList();
+                }
                 if (invoices.Count == 0)
                 {
                     return NotFound(new { message = "Kh\u00F4ng c\u00F3 h\u00F3a \u0111\u01A1n \u0111\u1EC3 xu\u1EA5t \u1EA3nh." });

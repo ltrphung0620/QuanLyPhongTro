@@ -44,9 +44,8 @@
   color: var(--text-primary);
   margin-bottom: 2px;
   letter-spacing: -0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
   max-width: min(42vw, 520px);
 }
 

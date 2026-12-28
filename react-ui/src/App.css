@@ -1197,3 +1197,87 @@ ul {
     to { transform: translateY(0); }
   }
 }
+
+
+/* Switch to labelled rows based on the panel width, including inside dialogs. */
+div:has(> .responsive-table) {
+  container: records / inline-size;
+  min-width: 0;
+  max-width: 100%;
+}
+table.responsive-table {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.responsive-table :is(.desc-cell-txt, .bank-content-txt, .payment-method-badge, .room-badge-premium) {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.responsive-table :is(.meter-image-cell, .invoice-actions-flex) { flex-wrap: wrap; }
+@container records (min-width: 58rem) and (max-width: 75rem) {
+  table.responsive-table :is(th, td) { padding: 12px 10px; font-size: .86rem; }
+}
+@container records (max-width: 58rem) {
+  table.responsive-table, table.responsive-table tbody { display: block; width: 100%; }
+  .responsive-table thead { display: none; }
+  .responsive-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    padding: 16px;
+    border-bottom: 1px solid var(--border-color);
+  }
+  .responsive-table tbody tr:last-child { border-bottom: none; }
+  .responsive-table tbody tr td {
+    display: block;
+    min-width: 0;
+    padding: 0 !important;
+    border: 0;
+    text-align: left !important;
+  }
+  .responsive-table tbody tr td:is(:first-child,:last-child, [data-label="Nội dung chi tiết"], [data-label="Nội dung chuyển khoản"]) {
+    grid-column: 1 / -1;
+  }
+  .responsive-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: .75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+  }
+  .responsive-table td[data-label="Thao tác"]::before,
+  .responsive-table td[data-label="Hành động"]::before { display: none; }
+  .responsive-table td > div { max-width: 100%; flex-wrap: wrap; }
+  .responsive-table :is(.date-cell, .status-badge, .ledger-amount) { white-space: normal; }
+  .responsive-table .bulk-input-field { max-width: 100%; }
+}
+@container records (max-width: 22rem) {
+  .responsive-table tbody tr { grid-template-columns: minmax(0, 1fr); }
+}
+.page-body :is(.filter-tabs, .search-box, .month-picker-container) { max-width: 100%; min-width: 0; }
+.page-body .filter-tabs { flex-wrap: wrap; }
+.page-body .search-box { width: min(100%, 18rem); }
+.page-body .meter-toolbar .search-box { width: auto; flex-wrap: wrap; }
+.page-body .meter-toolbar .search-box > div { flex: 1 1 14rem; min-width: 0; }
+.page-body .month-input { min-width: min(14rem, 100%); max-width: 100%; }
+.tenant-payment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+}
+@media (max-width: 640px) {
+  .page-body .filter-tabs { width: 100%; }
+  .page-body .filter-tab { flex: 1 1 auto; padding: 8px 6px; }
+  .page-body .search-box { width: 100%; }
+  .page-container > div:first-child { flex-wrap: wrap; gap: 10px; }
+  .page-container .modal-body { overflow-wrap: anywhere; }
+  .page-container .modal-body img { max-width: 100%; height: auto; }
+  .page-container .modal-footer { flex-wrap: wrap; }
+}

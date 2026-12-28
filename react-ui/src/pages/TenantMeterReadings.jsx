@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Zap, Calendar, Image, RefreshCw, Eye } from 'lucide-react'
-import { layChiSoDienTenant } from '../api'
+import { layChiSoDienTenant, layUrlHinhAnh } from '../api'
 import { useNotification } from '../context/NotificationContext'
 import { sortByRoomCode } from '../utils/roomSort'
 
@@ -39,15 +39,6 @@ export default function TenantMeterReadings() {
     return d.toLocaleDateString('vi-VN')
   }
 
-  const layUrlHinhAnh = (path) => {
-    if (!path) return null
-    if (path.startsWith('http://') || path.startsWith('https://')) return path
-    // Remove the leading slash if present, and resolve with the API base URL
-    const cleanPath = path.replace(/^\//, '')
-    const gocApi = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '').replace(/\/api$/, '')
-    return `${gocApi}/${cleanPath}`
-  }
-
   return (
     <div className="page-container" style={{ padding: '24px', fontFamily: 'Inter, sans-serif' }}>
       <div style={{
@@ -81,7 +72,7 @@ export default function TenantMeterReadings() {
           overflow: 'hidden'
         }}>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <table className="responsive-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
               <thead>
                 <tr style={{ background: 'var(--bg-primary, #f8fafc)', borderBottom: '1px solid var(--border-color)' }}>
                   <th style={{ padding: '14px 16px', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Kỳ ghi chỉ số</th>
@@ -101,25 +92,25 @@ export default function TenantMeterReadings() {
                 ) : (
                   readings.map((reading) => (
                     <tr key={reading.meterReadingId} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ padding: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      <td data-label="Kỳ ghi chỉ số" style={{ padding: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
                         Tháng {formatMonth(reading.billingMonth)}
                       </td>
-                      <td style={{ padding: '16px', color: 'var(--text-primary)', fontWeight: 500 }}>
+                      <td data-label="Phòng" style={{ padding: '16px', color: 'var(--text-primary)', fontWeight: 500 }}>
                         {reading.roomCode || reading.room?.roomCode || 'N/A'}
                       </td>
-                      <td style={{ padding: '16px', color: 'var(--text-primary)' }}>
+                      <td data-label="Chỉ số điện cũ" style={{ padding: '16px', color: 'var(--text-primary)' }}>
                         {reading.previousReading}
                       </td>
-                      <td style={{ padding: '16px', color: 'var(--text-primary)' }}>
+                      <td data-label="Chỉ số điện mới" style={{ padding: '16px', color: 'var(--text-primary)' }}>
                         {reading.currentReading}
                       </td>
-                      <td style={{ padding: '16px', fontWeight: 700, color: 'var(--primary-color, #3b82f6)' }}>
+                      <td data-label="Tiêu thụ (kWh)" style={{ padding: '16px', fontWeight: 700, color: 'var(--primary-color, #3b82f6)' }}>
                         {reading.consumedUnits} kWh
                       </td>
-                      <td style={{ padding: '16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                      <td data-label="Ngày ghi nhận" style={{ padding: '16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                         {formatDate(reading.readingDate || reading.createdAt)}
                       </td>
-                      <td style={{ padding: '16px', textAlign: 'right' }}>
+                      <td data-label="Minh chứng công tơ" style={{ padding: '16px', textAlign: 'right' }}>
                         {reading.meterImagePath ? (
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                             <div 

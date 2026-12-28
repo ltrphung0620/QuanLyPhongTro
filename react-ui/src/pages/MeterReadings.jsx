@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect } from 'react'
+import { MonthInput } from '../components/CalendarInput'
+import { useState, useEffect } from 'react'
 import { 
   Zap, 
   Search, 
@@ -7,14 +8,12 @@ import {
   CheckCircle2, 
   AlertCircle, 
   Loader2, 
-  Calendar,
-  Layers,
-  FileText,
   Edit3,
   Camera,
   Eye
 } from 'lucide-react'
 import { 
+  layUrlHinhAnh,
   layChiSoThang, 
   layChiSoConThieu, 
   nhapChiSoDienNuoc, 
@@ -30,7 +29,7 @@ import {
 } from '../api'
 import './MeterReadings.css'
 import { useNotification } from '../context/NotificationContext'
-import { getCurrentMonthValue } from '../utils/month'
+import { formatMonth, getCurrentMonthValue } from '../utils/month'
 import { sortByRoomCode } from '../utils/roomSort'
 
 export default function MeterReadings() {
@@ -448,7 +447,7 @@ export default function MeterReadings() {
 
   const inputReading = parseInt(currentReadingInput) || 0
   const consumedUnits = inputReading >= previousReading ? inputReading - previousReading : 0
-  const electricPrice = pricing.electricityUnitPrice || 3500
+  const electricPrice = pricing.electricityUnitPrice ?? 3500
   const totalAmount = consumedUnits * electricPrice
 
   return (
@@ -461,12 +460,11 @@ export default function MeterReadings() {
 
         <div className="month-picker-container">
           <label htmlFor="month-select" className="month-label">Kỳ ghi chỉ số:</label>
-          <input 
-            type="month" 
+          <MonthInput
             id="month-select" 
             className="month-input"
             value={thang} 
-            onChange={(e) => setThang(e.target.value)} 
+            onChange={setThang}
           />
         </div>
       </div>
@@ -575,7 +573,7 @@ export default function MeterReadings() {
               </div>
             ) : (
               <div className="table-container">
-                <table className="custom-table">
+                <table className="responsive-table custom-table">
                   <thead>
                     <tr>
                       <th>Phòng</th>
@@ -592,15 +590,15 @@ export default function MeterReadings() {
                   <tbody>
                     {filteredRecorded.map(r => (
                       <tr key={r.meterReadingId}>
-                        <td><strong>{r.roomCode}</strong></td>
-                        <td>{r.previousReading}</td>
-                        <td>{r.currentReading}</td>
-                        <td>
+                        <td data-label="Phòng"><strong>{r.roomCode}</strong></td>
+                        <td data-label="Chỉ số cũ">{r.previousReading}</td>
+                        <td data-label="Chỉ số mới">{r.currentReading}</td>
+                        <td data-label="Tiêu thụ (kWh)">
                           <span className="consumed-badge">{r.consumedUnits} kWh</span>
                         </td>
-                        <td>{dinhDangTien(r.unitPrice)}</td>
-                        <td><strong>{dinhDangTien(r.amount)}</strong></td>
-                        <td>
+                        <td data-label="Đơn giá">{dinhDangTien(r.unitPrice)}</td>
+                        <td data-label="Thành tiền"><strong>{dinhDangTien(r.amount)}</strong></td>
+                        <td data-label="Ảnh công tơ">
                           <div className="meter-image-cell" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             {r.meterImagePath ? (
                               <button 
@@ -608,7 +606,7 @@ export default function MeterReadings() {
                                 className="btn-view-image" 
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: '0.85rem', padding: 0 }}
                                 onClick={() => {
-                                  setPreviewImageUrl(`http://localhost:5103/${r.meterImagePath}`)
+                                  setPreviewImageUrl(layUrlHinhAnh(r.meterImagePath))
                                   setPreviewImageOpen(true)
                                 }}
                               >
@@ -634,12 +632,12 @@ export default function MeterReadings() {
                             </label>
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Ngày ghi">
                           <span className="date-cell">
                             {new Date(r.createdAt).toLocaleDateString('vi-VN')}
                           </span>
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td data-label="Thao tác" style={{ textAlign: 'right' }}>
                           <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                             <button 
                               className="btn btn-secondary btn-xs"
@@ -688,7 +686,7 @@ export default function MeterReadings() {
                 )}
 
                 <div className="checkout-tenant-summary-box" style={{ gridTemplateColumns: '1fr', gap: '4px' }}>
-                  <p>Kỳ hóa đơn: <strong>Tháng {thang}</strong></p>
+                  <p>Kỳ hóa đơn: <strong>Tháng {formatMonth(thang)}</strong></p>
                   <p>Khách đại diện: <strong>{timHopDongPhong(modalTarget.roomId)?.tenantName}</strong></p>
                 </div>
 
@@ -877,7 +875,7 @@ export default function MeterReadings() {
                 )}
 
                 <div className="checkout-tenant-summary-box" style={{ gridTemplateColumns: '1fr', gap: '4px' }}>
-                  <p>Kỳ hóa đơn: <strong>Tháng {thang}</strong></p>
+                  <p>Kỳ hóa đơn: <strong>Tháng {formatMonth(thang)}</strong></p>
                 </div>
 
                 <div className="form-group">
@@ -969,7 +967,7 @@ export default function MeterReadings() {
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '800px', width: '95%' }}>
             <div className="modal-header">
-              <span className="modal-title">Nhập Chỉ Số Điện Hàng Loạt - Tháng {thang}</span>
+              <span className="modal-title">Nhập Chỉ Số Điện Hàng Loạt - Tháng {formatMonth(thang)}</span>
               <button className="btn-close-modal" onClick={() => setBulkModalOpen(false)}>
                 <X size={20} />
               </button>
@@ -989,7 +987,7 @@ export default function MeterReadings() {
                 </p>
 
                 <div className="bulk-reading-table-container">
-                  <table className="bulk-table">
+                  <table className="responsive-table bulk-table">
                     <thead>
                       <tr>
                         <th>Phòng</th>
@@ -1011,10 +1009,10 @@ export default function MeterReadings() {
 
                         return (
                           <tr key={room.roomId}>
-                            <td><strong>{room.roomCode}</strong></td>
-                            <td>{tenantName}</td>
-                            <td>{prevReading}</td>
-                            <td>
+                            <td data-label="Phòng"><strong>{room.roomCode}</strong></td>
+                            <td data-label="Khách thuê">{tenantName}</td>
+                            <td data-label="Chỉ số cũ">{prevReading}</td>
+                            <td data-label="Chỉ số mới *">
                               <input
                                 type="number"
                                 className="bulk-input-field"
@@ -1024,12 +1022,12 @@ export default function MeterReadings() {
                                 onChange={(e) => handleBulkInputChange(room.roomId, e.target.value)}
                               />
                             </td>
-                            <td>
+                            <td data-label="Tiêu thụ">
                               <span style={{ fontWeight: consumed > 0 ? '700' : 'normal', color: consumed > 0 ? 'var(--accent)' : 'var(--text-secondary)' }}>
                                 {consumed} kWh
                               </span>
                             </td>
-                            <td>
+                            <td data-label="Thành tiền">
                               <strong>{dinhDangTien(amount)}</strong>
                             </td>
                           </tr>

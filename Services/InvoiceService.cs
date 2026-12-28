@@ -917,7 +917,8 @@ namespace NhaTro.Services
                 ? string.Empty
                 : paymentMethod.Trim().ToLowerInvariant();
 
-            if (normalized.Contains("sepay") || normalized.Contains("transfer") || normalized.Contains("bank") || normalized.Contains("chuyen"))
+            if (normalized.Contains("sepay") || normalized.Contains("transfer") || normalized.Contains("bank")
+                || normalized.Contains("chuyen") || normalized.Contains("chuyển"))
             {
                 return "Chuyển khoản";
             }
@@ -927,7 +928,7 @@ namespace NhaTro.Services
 
         private static decimal GetRemainingAmount(Invoice invoice)
         {
-            var paidAmount = invoice.PaidAmount ?? 0;
+            var paidAmount = invoice.Status == "paid" ? invoice.PaidAmount ?? invoice.TotalAmount : 0m;
             var remainingAmount = invoice.TotalAmount - paidAmount;
             return remainingAmount > 0 ? remainingAmount : 0;
         }

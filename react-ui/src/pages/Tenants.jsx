@@ -289,7 +289,7 @@ export default function Tenants() {
             </div>
           ) : (
             <div className="table-container">
-              <table className="custom-table">
+              <table className="responsive-table custom-table">
                 <thead>
                   <tr>
                     <th>Khách thuê</th>
@@ -302,7 +302,7 @@ export default function Tenants() {
                 <tbody>
                   {filteredTenants.map((tenant) => (
                     <tr key={tenant.tenantId}>
-                      <td>
+                      <td data-label="Khách thuê">
                         <div className="tenant-profile-cell">
                           <div className="tenant-avatar">
                             {getInitials(tenant.fullName)}
@@ -312,7 +312,7 @@ export default function Tenants() {
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Số điện thoại">
                         {tenant.phone ? (
                           <div className="contact-cell">
                             <Phone size={14} className="cell-icon" />
@@ -322,7 +322,7 @@ export default function Tenants() {
                           <span className="text-muted">Chưa cập nhật</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Số CCCD/CMND">
                         {tenant.cccd ? (
                           <div className="contact-cell">
                             <CreditCard size={14} className="cell-icon" />
@@ -332,12 +332,12 @@ export default function Tenants() {
                           <span className="text-muted">Chưa cập nhật</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Ngày tạo hồ sơ">
                         <span className="date-cell">
                           {new Date(tenant.createdAt).toLocaleDateString('vi-VN')}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td data-label="Thao tác" style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '8px', justifyContent: 'flex-end' }}>
                           <button 
                             className="btn-card-edit" 

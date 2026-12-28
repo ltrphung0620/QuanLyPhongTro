@@ -372,7 +372,7 @@ export default function Admins() {
           <div style={{ padding: 40, textAlign: 'center' }}>Đang tải danh sách Admin...</div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <table className="responsive-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
                   <th style={{ padding: '10px 8px', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Họ tên / Username & Tổ chức quản lý</th>
@@ -390,7 +390,7 @@ export default function Admins() {
                   </tr>
                 ) : admins.map(admin => (
                   <tr key={admin.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                    <td style={{ padding: '12px 8px' }}>
+                    <td data-label="Họ tên / Username & Tổ chức quản lý" style={{ padding: '12px 8px' }}>
                       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                         <div style={{
                           width: 36,
@@ -437,8 +437,8 @@ export default function Admins() {
                         </div>
                       </div>
                     </td>
-                    <td style={{ padding: '12px 8px', fontSize: '0.88rem', color: 'var(--text-primary)' }}>{admin.email}</td>
-                    <td style={{ padding: '12px 8px' }}>
+                    <td data-label="Email" style={{ padding: '12px 8px', fontSize: '0.88rem', color: 'var(--text-primary)' }}>{admin.email}</td>
+                    <td data-label="Trạng thái" style={{ padding: '12px 8px' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <span style={{
                           alignSelf: 'flex-start',
@@ -458,7 +458,7 @@ export default function Admins() {
                         )}
                       </div>
                     </td>
-                    <td style={{ padding: '12px 8px', textAlign: 'right' }}>
+                    <td data-label="Hành động" style={{ padding: '12px 8px', textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           className="btn btn-secondary btn-sm"

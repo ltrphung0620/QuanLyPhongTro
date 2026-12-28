@@ -100,7 +100,7 @@ namespace NhaTro.Services
             var invoices = await _invoiceRepository.GetAllAsync(null, billingMonth, null);
 
             return invoices
-                .Where(x => x.InvoiceType == "monthly" && x.ReplacedByInvoiceId == null)
+                .Where(x => x.ReplacedByInvoiceId == null)
                 .OrderBy(x => RoomCodeSort.GetGroup(x.Room?.RoomCode))
                 .ThenBy(x => RoomCodeSort.GetNumber(x.Room?.RoomCode))
                 .ThenBy(x => x.Room?.RoomCode)
@@ -111,6 +111,8 @@ namespace NhaTro.Services
                     ContractId = x.ContractId,
                     BillingMonth = x.BillingMonth,
                     TotalAmount = x.TotalAmount,
+                    PaidAmount = x.PaidAmount,
+                    InvoiceType = x.InvoiceType,
                     Status = x.Status,
                     PaymentCode = x.PaymentCode
                 })
@@ -123,6 +125,11 @@ namespace NhaTro.Services
             var normalizedOwnerKey = RoomLedgerOwner.NormalizeOwnerKey(ledgerOwnerKey);
 
             var paymentTransactions = await _paymentTransactionRepository.GetAllAsync("paid");
+            // Older transfers may also have a cash label on the matched invoice.
+            var transferredInvoiceIds = paymentTransactions
+                .Where(p => IsQualifiedSalesLedgerPayment(p) && p.MatchedInvoiceId.HasValue)
+                .Select(p => p.MatchedInvoiceId!.Value)
+                .ToHashSet();
             var transferRows = paymentTransactions
                 .Where(IsQualifiedSalesLedgerPayment)
                 .Where(payment => MatchesLedgerOwner(payment.MatchedInvoice?.Room?.RoomCode, normalizedOwnerKey))
@@ -137,6 +144,7 @@ namespace NhaTro.Services
 
             var cashInvoices = await _invoiceRepository.GetAllAsync(null, null, "paid");
             var cashRows = cashInvoices
+                .Where(invoice => !transferredInvoiceIds.Contains(invoice.InvoiceId))
                 .Where(invoice => string.Equals(invoice.PaymentMethod, "Tiền mặt", StringComparison.OrdinalIgnoreCase))
                 .Where(invoice => MatchesLedgerOwner(invoice.Room?.RoomCode, normalizedOwnerKey))
                 .Select(invoice => new
@@ -150,7 +158,7 @@ namespace NhaTro.Services
                     PaymentTransactionId = -x.Invoice.InvoiceId,
                     TransactionDate = x.TransactionDate,
                     Description = BuildInvoicePaymentDescription(x.Invoice),
-                    Amount = CalculateRecognizedRevenue(x.Invoice),
+                    Amount = CalculateCollectedRevenue(x.Invoice),
                     RoomCode = x.Invoice.Room?.RoomCode,
                     LedgerOwnerKey = RoomLedgerOwner.ResolveOwnerKey(x.Invoice.Room?.RoomCode),
                     LedgerOwnerName = RoomLedgerOwner.ResolveOwnerName(x.Invoice.Room?.RoomCode),
@@ -161,6 +169,7 @@ namespace NhaTro.Services
                 .ToList();
 
             var allRows = transferRows.Concat(cashRows)
+                .Where(row => row.Amount > 0)
                 .OrderBy(x => x.TransactionDate)
                 .ThenBy(x => x.PaymentTransactionId)
                 .ToList();
@@ -322,7 +331,7 @@ namespace NhaTro.Services
                 Description = string.Join(" - ", descriptionParts),
                 Amount = payment.MatchedInvoice == null
                     ? payment.TransferAmount ?? 0
-                    : CalculateRecognizedRevenue(payment.MatchedInvoice),
+                    : Math.Min(payment.TransferAmount ?? 0, CalculateCollectedRevenue(payment.MatchedInvoice)),
                 RoomCode = roomCode,
                 LedgerOwnerKey = string.IsNullOrWhiteSpace(roomCode) ? null : RoomLedgerOwner.ResolveOwnerKey(roomCode),
                 LedgerOwnerName = string.IsNullOrWhiteSpace(roomCode) ? null : RoomLedgerOwner.ResolveOwnerName(roomCode),
@@ -358,6 +367,16 @@ namespace NhaTro.Services
                 ?? ResolveInvoiceLedgerDate(invoice);
 
             return $"Thu tiền phòng {roomCode} tháng {billingMonth:MM/yyyy}";
+        }
+
+        // The sales ledger is based on payments. Keep the monthly accrual calculation separate.
+        private static decimal CalculateCollectedRevenue(Models.Invoice invoice)
+        {
+            if (invoice.ReplacedByInvoiceId.HasValue || !string.Equals(invoice.Status, "paid", StringComparison.OrdinalIgnoreCase))
+                return 0m;
+
+            var collected = Math.Min(invoice.PaidAmount ?? invoice.TotalAmount, invoice.TotalAmount);
+            return Math.Max(0m, collected - invoice.DebtAmount - invoice.DepositDebtAmount);
         }
 
         private static decimal CalculateRecognizedRevenue(Models.Invoice invoice)
