@@ -336,7 +336,7 @@ function OrganizationSection({ title, count, orgs, emptyText, onEdit, onToggle }
       </div>
 
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <table className="responsive-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
               <th style={thStyle}>Mã / Tên</th>
@@ -356,7 +356,7 @@ function OrganizationSection({ title, count, orgs, emptyText, onEdit, onToggle }
             ) : (
               orgs.map((org) => (
                 <tr key={org.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                  <td style={{ padding: 16 }}>
+                  <td data-label="Mã / Tên" style={{ padding: 16 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <div style={{
                         width: 38,
@@ -376,13 +376,13 @@ function OrganizationSection({ title, count, orgs, emptyText, onEdit, onToggle }
                       </div>
                     </div>
                   </td>
-                  <td style={{ padding: 16 }}>
+                  <td data-label="Người đại diện" style={{ padding: 16 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)', fontSize: '0.88rem' }}>
                       <User size={14} style={{ color: 'var(--text-secondary)' }} />
                       <span>{org.ownerName || 'N/A'}</span>
                     </div>
                   </td>
-                  <td style={{ padding: 16 }}>
+                  <td data-label="Liên hệ" style={{ padding: 16 }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
                       {org.phone ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
@@ -399,7 +399,7 @@ function OrganizationSection({ title, count, orgs, emptyText, onEdit, onToggle }
                       {!org.phone && !org.email ? <span style={{ color: 'var(--text-secondary)' }}>N/A</span> : null}
                     </div>
                   </td>
-                  <td style={{ padding: 16 }}>
+                  <td data-label="Trạng thái" style={{ padding: 16 }}>
                     <span style={{
                       display: 'inline-flex',
                       padding: '4px 8px',
@@ -412,7 +412,7 @@ function OrganizationSection({ title, count, orgs, emptyText, onEdit, onToggle }
                       {org.isActive ? 'Hoạt động' : 'Đã khóa'}
                     </span>
                   </td>
-                  <td style={{ padding: 16, textAlign: 'right' }}>
+                  <td data-label="Thao tác" style={{ padding: 16, textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <button type="button" onClick={() => onEdit(org)} style={actionButtonStyle}>
                         <Edit3 size={16} />

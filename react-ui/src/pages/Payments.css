@@ -140,3 +140,45 @@
 .ledger-archive {
   color: var(--danger);
 }
+
+/* Bank custom columns */
+.bank-provider-cell {
+  display: flex;
+  flex-direction: column;
+}
+
+.bank-provider-cell .subtext {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.bank-content-txt {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  max-width: 250px;
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Reconcile badges */
+.reconcile-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.reconcile-status-badge.success {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.reconcile-status-badge.pending {
+  background: var(--warning-light);
+  color: var(--warning);
+}

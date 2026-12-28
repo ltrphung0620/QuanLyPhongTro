@@ -13,6 +13,8 @@ import {
 import { useNotification } from '../context/NotificationContext'
 import { getCurrentMonthValue } from '../utils/month'
 import { sortByRoomCode } from '../utils/roomSort'
+import { DateInput, MonthInput } from '../components/CalendarInput'
+import BankTransactions from './BankTransactions'
 import './Payments.css'
 
 const tabs = [
@@ -43,6 +45,7 @@ export default function Payments() {
   const [revision, setRevision] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [modal, setModal] = useState(null)
+  const [showBank, setShowBank] = useState(false)
   const [activeTab, setActiveTab] = useState('monthly')
   const [drafts, setDrafts] = useState({})
   const [formError, setFormError] = useState(null)
@@ -251,38 +254,48 @@ export default function Payments() {
           <h1>Thu Chi Tháng</h1>
           <p className="subtitle">Quản lý các khoản thu chi vận hành của nhà trọ</p>
         </div>
-        <div className="payments-header-actions">
-          <div className="month-picker-container">
-            <input
-              type="month"
-              className="month-input"
-              aria-label="Tháng ghi sổ"
-              value={thang}
-              onChange={(event) => { if (event.target.value) setThang(event.target.value) }}
-            />
+        {!showBank && (
+          <div className="payments-header-actions">
+            <div className="month-picker-container">
+              <MonthInput
+                className="month-input"
+                aria-label="Tháng ghi sổ"
+                value={thang}
+                onChange={setThang}
+              />
+            </div>
+            <button className="btn btn-primary" onClick={openAdd}>
+              <Plus size={18} />
+              <span>Ghi chép thu chi</span>
+            </button>
           </div>
-          <button className="btn btn-primary" onClick={openAdd}>
-            <Plus size={18} />
-            <span>Ghi chép thu chi</span>
-          </button>
-        </div>
+        )}
       </div>
 
       <div className="payments-toolbar">
-        <h2>Sổ Quỹ Thu Chi</h2>
-        <div className="search-box">
-          <Search size={18} className="search-icon" />
-          <input
-            type="search"
-            aria-label="Tìm khoản thu chi"
-            placeholder="Tìm theo khoản thu chi, phòng..."
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-          />
+        <div className="filter-tabs">
+          <button type="button" className={`filter-tab ${!showBank ? 'active' : ''}`} aria-pressed={!showBank}
+            onClick={() => setShowBank(false)}>Sổ Quỹ Thu Chi ({rows.length})</button>
+          <button type="button" className={`filter-tab ${showBank ? 'active' : ''}`} aria-pressed={showBank}
+            onClick={() => setShowBank(true)}>Ngân Hàng SePay</button>
         </div>
+        {!showBank && (
+          <div className="search-box">
+            <Search size={18} className="search-icon" />
+            <input
+              type="search"
+              aria-label="Tìm khoản thu chi"
+              placeholder="Tìm theo khoản thu chi, phòng..."
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+          </div>
+        )}
       </div>
 
-      {error ? (
+      {showBank ? (
+        <BankTransactions />
+      ) : error ? (
         <div className="error-alert" role="alert">
           <AlertCircle size={20} />
           <span>{error}</span>
@@ -299,7 +312,7 @@ export default function Payments() {
         </div>
       ) : (
         <div className="table-container">
-          <table className="custom-table">
+          <table className="responsive-table custom-table">
             <thead>
               <tr>
                 <th>Khoản thu/chi</th>
@@ -315,7 +328,7 @@ export default function Payments() {
                 const isIncome = row.transactionDirection === 'income'
                 return (
                   <tr key={row.transactionId ?? `fixed-${row.fixedExpenseId}`}>
-                    <td>
+                    <td data-label="Khoản thu/chi">
                       <div className="ledger-item-cell">
                         <div className={`dir-icon-bg ${isIncome ? 'income' : 'expense'}`} title={isIncome ? 'Thu nhập' : 'Chi phí'}>
                           {isIncome ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}
@@ -326,15 +339,15 @@ export default function Payments() {
                         </div>
                       </div>
                     </td>
-                    <td>{row.relatedRoomCode || <span className="text-muted">—</span>}</td>
-                    <td>
+                    <td data-label="Phòng">{row.relatedRoomCode || <span className="text-muted">—</span>}</td>
+                    <td data-label="Số tiền">
                       {row.transactionId ? (
                         <strong className={isIncome ? 'text-success' : 'text-danger'}>{isIncome ? '+' : '-'}{currency.format(row.amount)}</strong>
                       ) : <span className="text-muted">Chưa ghi</span>}
                     </td>
-                    <td className="date-cell">{row.transactionId ? new Date(row.transactionDate + 'T00:00:00').toLocaleDateString('vi-VN') : '—'}</td>
-                    <td><span className="desc-cell-txt">{row.description || <span className="text-muted">—</span>}</span></td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-label="Ngày phát sinh" className="date-cell">{row.transactionId ? new Date(row.transactionDate + 'T00:00:00').toLocaleDateString('vi-VN') : '—'}</td>
+                    <td data-label="Ghi chú"><span className="desc-cell-txt">{row.description || <span className="text-muted">—</span>}</span></td>
+                    <td data-label="Thao tác" style={{ textAlign: 'right' }}>
                       <div className="invoice-actions-flex">
                         <button
                           className="btn-card-edit"
@@ -465,9 +478,9 @@ export default function Payments() {
                     </div>
                     <div className="form-group">
                       <label className="form-label" htmlFor="tx-date">Ngày phát sinh *</label>
-                      <input type="date" id="tx-date" className="form-control" required
+                      <DateInput key={activeTab} id="tx-date" className="form-control" required
                         min={isFixed ? monthStart : undefined} max={isFixed ? monthEnd : undefined}
-                        value={form.transactionDate} onChange={(event) => updateForm({ transactionDate: event.target.value })} />
+                        value={form.transactionDate} onChange={transactionDate => updateForm({ transactionDate })} />
                     </div>
                   </div>
 

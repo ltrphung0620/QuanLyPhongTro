@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
+import { MonthInput } from '../components/CalendarInput'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { 
   Receipt, 
   Plus, 
@@ -6,14 +7,12 @@ import {
   Trash2, 
   X, 
   Download, 
-  RefreshCw, 
   Loader2, 
   AlertCircle, 
   Layers,
   Edit3,
   Info,
   Eye,
-  MoreVertical,
   DollarSign
 } from 'lucide-react'
 import { 
@@ -26,48 +25,32 @@ import {
   downloadInvoiceImage,
   downloadInvoiceImagesZip,
   layDanhSachHopDong,
-  thayTheHoaDon,
-  suaHoaDon,
-  previewHoaDon
+  suaHoaDon
 } from '../api'
 import './Invoices.css'
 import { useNotification } from '../context/NotificationContext'
-import { getCurrentMonthValue } from '../utils/month'
+import { formatMonth, getCurrentMonthValue } from '../utils/month'
 import { sortByRoomCode } from '../utils/roomSort'
 
-const getPaymentSummary = (invoice, amount) => {
-  const total = Math.max(0, Number(invoice?.totalAmount) || 0)
-  const paid = Math.min(Math.max(0, Number(amount) || 0), total)
-  return { total, paid, remaining: Math.max(0, total - paid) }
-}
+import { getPaymentSummary, getNextBillingMonth } from '../utils/invoicePayment'
+import InvoicePaymentStatus from '../components/InvoicePaymentStatus'
 
-const getNextBillingMonth = (billingMonth) => {
-  const match = String(billingMonth || '').match(/^(\d{4})-(\d{2})/)
-  if (!match) return 'tiếp theo'
+const filters = { all: 'Tất cả', unpaid: 'Chưa thu', partial: 'Thu thiếu', paid: 'Đã thu đủ' }
 
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const nextYear = month === 12 ? year + 1 : year
-  const nextMonth = month === 12 ? 1 : month + 1
-  return `${String(nextMonth).padStart(2, '0')}/${nextYear}`
+function initialMonth() {
+  const month = new URLSearchParams(window.location.search).get('month')
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : getCurrentMonthValue()
 }
 
 export default function Invoices() {
   const { toast, confirm } = useNotification()
-  const [thang, setThang] = useState(getCurrentMonthValue)
+  const [thang, setThang] = useState(initialMonth)
   
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   
   const [invoices, setInvoices] = useState([])
-  const [openMenuInvoiceId, setOpenMenuInvoiceId] = useState(null)
-  
-  useEffect(() => {
-    const handleCloseMenu = () => setOpenMenuInvoiceId(null)
-    window.addEventListener('click', handleCloseMenu)
-    return () => window.removeEventListener('click', handleCloseMenu)
-  }, [])
-
+  const latestRequest = useRef(null)
   const [activeContracts, setActiveContracts] = useState([])
   
   // Filtering & Search
@@ -131,6 +114,8 @@ export default function Invoices() {
   }
 
   const taiDuLieu = useCallback(async () => {
+    const request = Symbol()
+    latestRequest.current = request
     setLoading(true)
     setError(null)
     const formattedMonth = `${thang}-01`
@@ -139,19 +124,26 @@ export default function Invoices() {
         layHoaDonThang(formattedMonth),
         layDanhSachHopDong('active')
       ])
+      if (request !== latestRequest.current) return
       setInvoices(sortByRoomCode(invoicesData))
       setActiveContracts(sortByRoomCode(contractsData))
     } catch (err) {
+      if (request !== latestRequest.current) return
+      setInvoices([])
+      setActiveContracts([])
       console.error(err)
       setError(err.message || 'Không thể tải danh sách hóa đơn')
     } finally {
-      setLoading(false)
+      if (request === latestRequest.current) setLoading(false)
     }
   }, [thang])
 
   useEffect(() => {
     const timer = setTimeout(() => taiDuLieu(), 0)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      latestRequest.current = null
+    }
   }, [taiDuLieu])
 
   // SSE Real-time auto-reload: lắng nghe sự kiện từ server để tự động làm mới dữ liệu
@@ -269,45 +261,6 @@ export default function Invoices() {
       setEditError(err.message || 'Không thể chỉnh sửa hóa đơn')
     } finally {
       setEditSubmitting(false)
-    }
-  }
-
-  // Handle replace/recalculate invoice - lấy preview mới nhất rồi ghi đè
-  const handleReplaceInvoice = async (invoiceId) => {
-    const isConfirmed = await confirm('Bạn có chắc chắn muốn tính toán lại (ghi đè) hóa đơn này dựa trên chỉ số điện nước mới nhất không?', 'Tính toán lại hóa đơn')
-    if (!isConfirmed) return
-    try {
-      // Tìm hóa đơn hiện tại trong state để lấy thông tin phòng và hợp đồng
-      const currentInvoice = invoices.find(inv => inv.invoiceId === invoiceId)
-      if (!currentInvoice) {
-        toast.error('Không tìm thấy hóa đơn trong danh sách hiện tại.')
-        return
-      }
-
-      // Gọi preview để Backend tính toán lại chính xác dựa trên chỉ số mới nhất
-      const preview = await previewHoaDon({
-        roomId: currentInvoice.roomId,
-        contractId: currentInvoice.contractId,
-        billingMonth: currentInvoice.billingMonth || `${thang}-01`,
-        discountAmount: currentInvoice.discountAmount || 0,
-        debtAmount: currentInvoice.debtAmount || 0
-      })
-
-      // Gửi payload đầy đủ sang API replace để tạo hóa đơn mới ghi đè chính xác
-      await thayTheHoaDon(invoiceId, {
-        roomFee: preview.roomFee,
-        electricityFee: preview.electricityFee,
-        waterFee: preview.waterFee,
-        trashFee: preview.trashFee,
-        discountAmount: preview.discountAmount,
-        debtAmount: preview.debtAmount,
-        note: currentInvoice.note || null
-      })
-      taiDuLieu()
-      toast.success('Đã tính toán lại hóa đơn thành công!')
-    } catch (err) {
-      console.error(err)
-      toast.error(err.message || 'Không thể tính toán lại hóa đơn')
     }
   }
 
@@ -433,7 +386,7 @@ export default function Invoices() {
     setImagesDownloading(true)
     try {
       const status = selectedStatus === 'all' ? null : selectedStatus
-      const blob = await downloadInvoiceImagesZip(`${thang}-01`, status)
+      const blob = await downloadInvoiceImagesZip(`${thang}-01`, null, status, searchQuery.trim())
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -455,41 +408,22 @@ export default function Invoices() {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(so)
   }
 
-  const layBadgeClass = (status) => {
-    switch ((status || '').toLowerCase()) {
-      case 'paid': return 'status-badge--success'
-      case 'unpaid': return 'status-badge--warning'
-      case 'overdue': return 'status-badge--danger'
-      default: return 'status-badge--info'
-    }
-  }
+  const query = searchQuery.trim().toLowerCase()
+  const counts = { all: invoices.length, unpaid: 0, partial: 0, paid: 0 }
+  const filteredInvoices = invoices.filter(inv => {
+    const { state } = getPaymentSummary(inv)
+    counts[state]++
+    return (selectedStatus === 'all' || state === selectedStatus) &&
+      (!query || [inv.roomCode, inv.tenantName].some(text => text?.toLowerCase().includes(query)))
+  })
 
-  const layTenTrangThai = (status) => {
-    switch ((status || '').toLowerCase()) {
-      case 'paid': return 'Đã thu'
-      case 'unpaid': return 'Chưa thu'
-      case 'overdue': return 'Quá hạn'
-      default: return status || ''
-    }
-  }
-
-  // Filtered list
-  const filteredInvoices = sortByRoomCode(invoices.filter(inv => {
-    const matchesStatus = selectedStatus === 'all' || (inv.status || '').toLowerCase() === selectedStatus.toLowerCase()
-    const query = searchQuery.toLowerCase()
-    const matchesSearch = (
-      (inv.roomCode && inv.roomCode.toLowerCase().includes(query)) ||
-      (inv.tenantName && inv.tenantName.toLowerCase().includes(query))
-    )
-    return matchesStatus && matchesSearch
-  }))
-
+  const outstandingTotal = filteredInvoices.reduce((sum, inv) => sum + getPaymentSummary(inv).remaining, 0)
   const visibleInvoiceCurrentMonthTotal = filteredInvoices.reduce((sum, inv) => {
     return sum + (Number(inv.totalAmount || 0) - Number(inv.debtAmount || 0))
   }, 0)
 
   return (
-    <div className="page-body">
+    <div className="page-body invoices-page">
       <div className="invoices-header">
         <div>
           <h1>Hóa Đơn Hàng Tháng</h1>
@@ -498,15 +432,14 @@ export default function Invoices() {
 
         <div className="invoices-header-actions">
           <div className="month-picker-container">
-            <input 
-              type="month" 
-              className="month-input"
+            <MonthInput
+              className="month-input" aria-label="Kỳ hóa đơn"
               value={thang} 
-              onChange={(e) => setThang(e.target.value)} 
+              onChange={setThang}
             />
           </div>
 
-          <button className="btn btn-secondary" onClick={() => setBulkModalOpen(true)}>
+          <button className="btn btn-secondary" onClick={() => setBulkModalOpen(true)} disabled={loading || !!error}>
             <Layers size={18} />
             <span>Tạo đồng loạt</span>
           </button>
@@ -517,10 +450,10 @@ export default function Invoices() {
             disabled={imagesDownloading || loading || filteredInvoices.length === 0}
           >
             {imagesDownloading ? <Loader2 className="spinner" size={18} /> : <Download size={18} />}
-            <span>{imagesDownloading ? 'Đang tải...' : 'Tải ảnh tất cả'}</span>
+            <span>{imagesDownloading ? 'Đang tải...' : selectedStatus === 'all' && !query ? 'Tải ảnh tất cả' : 'Tải ảnh đã lọc'}</span>
           </button>
 
-          <button className="btn btn-primary" onClick={handleOpenCreateModal}>
+          <button className="btn btn-primary" onClick={handleOpenCreateModal} disabled={loading || !!error}>
             <Plus size={18} />
             <span>Lập hóa đơn</span>
           </button>
@@ -529,32 +462,23 @@ export default function Invoices() {
 
       {/* Toolbar */}
       <div className="invoices-toolbar">
-        <div className="filter-tabs">
-          <button 
-            className={`filter-tab ${selectedStatus === 'all' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('all')}
-          >
-            Tất cả ({invoices.length})
-          </button>
-          <button 
-            className={`filter-tab ${selectedStatus === 'unpaid' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('unpaid')}
-          >
-            Chưa thu ({invoices.filter(i => (i.status || '').toLowerCase() === 'unpaid').length})
-          </button>
-          <button 
-            className={`filter-tab ${selectedStatus === 'paid' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('paid')}
-          >
-            Đã thu ({invoices.filter(i => (i.status || '').toLowerCase() === 'paid').length})
-          </button>
+        <div className="filter-tabs" role="group" aria-label="Tình trạng thu tiền">
+          {Object.entries(filters).map(([key, label]) => (
+            <button key={key}
+              className={`filter-tab ${selectedStatus === key ? 'active' : ''}`}
+              aria-pressed={selectedStatus === key}
+              onClick={() => setSelectedStatus(key)}
+            >
+              {label} ({counts[key]})
+            </button>
+          ))}
         </div>
 
         <div className="search-box">
           <Search size={18} className="search-icon" />
           <input 
             type="text" 
-            placeholder="Tìm theo số phòng..." 
+            placeholder="Tìm phòng hoặc khách thuê…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -568,7 +492,7 @@ export default function Invoices() {
         </div>
       )}
 
-      {loading ? (
+      {error ? null : loading ? (
         <div className="loading-container">
           <Loader2 className="spinner" size={36} />
           <span>Đang tải danh sách hóa đơn...</span>
@@ -582,77 +506,53 @@ export default function Invoices() {
               <p>Chưa có hóa đơn nào cho tháng này hoặc bộ lọc không khớp.</p>
             </div>
           ) : (
-            <div className="table-container">
+            <div className="table-container invoice-list">
               <div className="invoice-table-scroll">
                 <table className="custom-table invoices-page-table">
                   <thead>
                     <tr>
-                      <th>Phòng</th>
-                      <th>Người thuê</th>
+                      <th>Phòng / Khách thuê</th>
                       <th>Tiền phòng</th>
-                      <th>Tiền điện (kWh)</th>
-                      <th>Nước & DV khác</th>
-                      <th>Giảm giá/Công nợ</th>
-                      <th>Tổng cộng</th>
-                      <th>Trạng thái</th>
-                      <th style={{ textAlign: 'right' }}>Thao tác</th>
+                      <th>Tiền điện</th>
+                      <th>Nước &amp; DV</th>
+                      <th>Tổng hóa đơn</th>
+                      <th>Thanh toán</th>
+                      <th>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredInvoices.map((inv) => (
                       <tr key={inv.invoiceId}>
-                        <td>
+                        <td className="invoice-identity">
                           <strong>{inv.roomCode}</strong>
-                          {inv.invoiceType === 'end' && <span className="type-badge-mini" style={{ marginLeft: '4px' }}>Quyết toán</span>}
-                        </td>
-                        <td>
+                          {inv.invoiceType === 'final' && <span className="type-badge-mini">Quyết toán</span>}
                           <span className="invoice-tenant-name">{inv.tenantName || '—'}</span>
                         </td>
-                        <td>{dinhDangTien(inv.roomFee)}</td>
-                        <td>
-                          <div className="details-cell-mini">
-                            <span>{dinhDangTien(inv.electricityFee)}</span>
-                            {inv.consumedUnits !== null && (
-                              <span className="subtext" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                                {inv.consumedUnits} kWh ({inv.previousReading}→{inv.currentReading})
-                              </span>
-                            )}
-                          </div>
+                        <td data-label="Tiền phòng">{dinhDangTien(inv.roomFee)}</td>
+                        <td data-label="Tiền điện">
+                          {dinhDangTien(inv.electricityFee)}
+                          {inv.consumedUnits != null && (
+                            <small>{inv.consumedUnits} kWh
+                              {inv.previousReading != null && inv.currentReading != null &&
+                                <span>({inv.previousReading}→{inv.currentReading})</span>}
+                            </small>
+                          )}
                         </td>
-                        <td>{dinhDangTien(inv.waterFee + inv.trashFee + inv.extraFee)}</td>
-                        <td>
-                          <div className="details-cell-mini">
-                            {inv.discountAmount > 0 && <span className="text-success">Giảm: -{dinhDangTien(inv.discountAmount)}</span>}
-                            {inv.debtAmount > 0 && <span className="text-danger">Nợ cũ: +{dinhDangTien(inv.debtAmount)}</span>}
-                            {inv.depositDebtAmount > 0 && <span className="text-danger">Nợ cọc: +{dinhDangTien(inv.depositDebtAmount)}</span>}
-                            {inv.discountAmount === 0 && inv.debtAmount === 0 && inv.depositDebtAmount === 0 && <span className="text-muted">—</span>}
-                          </div>
+                        <td data-label="Nước &amp; dịch vụ">
+                          {dinhDangTien((inv.waterFee ?? 0) + (inv.trashFee ?? 0) + (inv.extraFee ?? 0))}
                         </td>
-                        <td>
+                        <td data-label="Tổng hóa đơn" className="invoice-total">
                           <strong>{dinhDangTien(inv.totalAmount)}</strong>
+                          {inv.discountAmount > 0 && <small className="text-success">Giảm −{dinhDangTien(inv.discountAmount)}</small>}
+                          {inv.debtAmount > 0 && <small className="text-danger">Nợ cũ +{dinhDangTien(inv.debtAmount)}</small>}
+                          {inv.depositDebtAmount > 0 && <small className="text-danger">Nợ cọc +{dinhDangTien(inv.depositDebtAmount)}</small>}
                         </td>
-                        <td>
-                          {(() => {
-                            const summary = getPaymentSummary(inv, inv.paidAmount ?? inv.totalAmount)
-                            const isPartialPayment = (inv.status || '').toLowerCase() === 'paid' && summary.paid > 0 && summary.remaining > 0
-
-                            return (
-                              <div className="invoice-payment-status">
-                                <span className={`status-badge ${isPartialPayment ? 'status-badge--partial-payment' : layBadgeClass(inv.status)}`}>
-                                  {isPartialPayment ? `Đã thu ${dinhDangTien(summary.paid)}/${dinhDangTien(summary.total)}` : layTenTrangThai(inv.status)}
-                                </span>
-                                {isPartialPayment && (
-                                  <span className="invoice-payment-shortfall">
-                                    Thiếu {dinhDangTien(summary.remaining)} được cộng dồn vào tháng {getNextBillingMonth(inv.billingMonth)}
-                                  </span>
-                                )}
-                              </div>
-                            )
-                          })()}
+                        <td className="invoice-state" data-label="Thanh toán">
+                          <InvoicePaymentStatus invoice={inv} compact />
                         </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div className="invoice-actions-flex" style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end', alignItems: 'center' }}>
-                            {(inv.status || '').toLowerCase() === 'unpaid' ? (
+                        <td className="invoice-actions">
+                          <div className="invoice-actions-flex">
+                            {(inv.status || '').toLowerCase() !== 'paid' ? (
                               <button
                                 className="btn btn-success btn-xs btn-collect-money"
                                 onClick={() => handleOpenPay(inv)}
@@ -679,7 +579,7 @@ export default function Invoices() {
                               <Download size={14} />
                             </button>
 
-                            {(inv.status || '').toLowerCase() === 'unpaid' && (
+                            {(inv.status || '').toLowerCase() !== 'paid' && (
                               <button
                                 className="btn-card-edit"
                                 onClick={() => handleOpenEditModal(inv)}
@@ -715,11 +615,15 @@ export default function Invoices() {
                 </table>
               </div>
               <div className="invoice-list-total">
+                <div className="invoice-balance">
+                  <span>{selectedStatus === 'partial' ? 'Tổng còn thiếu' : 'Còn phải thu'}</span>
+                  <strong>{dinhDangTien(outstandingTotal)}</strong>
+                </div>
                 <div>
-                  <span className="invoice-list-total__label">Tổng tiền hóa đơn tháng này</span>
+                  <span className="invoice-list-total__label">{selectedStatus === 'all' && !query ? 'Tổng tiền hóa đơn trong kỳ' : 'Tổng tiền hóa đơn đã lọc'}</span>
+                  <strong>{dinhDangTien(visibleInvoiceCurrentMonthTotal)}</strong>
                   <span className="invoice-list-total__note">Không tính nợ cũ chuyển kỳ</span>
                 </div>
-                <strong>{dinhDangTien(visibleInvoiceCurrentMonthTotal)}</strong>
               </div>
             </div>
           )}
@@ -731,7 +635,7 @@ export default function Invoices() {
         <div className="modal-overlay">
           <div className="modal-content">
             <div className="modal-header">
-              <span className="modal-title">Lập Hóa Đơn Kỳ {thang}</span>
+              <span className="modal-title">Lập Hóa Đơn Kỳ {formatMonth(thang)}</span>
               <button className="btn-close-modal" onClick={() => setCreateModalOpen(false)}>
                 <X size={20} />
               </button>
@@ -816,7 +720,7 @@ export default function Invoices() {
         <div className="modal-overlay">
           <div className="modal-content">
             <div className="modal-header">
-              <span className="modal-title">Lập Hóa Đơn Đồng Loạt Kỳ {thang}</span>
+              <span className="modal-title">Lập Hóa Đơn Đồng Loạt Kỳ {formatMonth(thang)}</span>
               <button className="btn-close-modal" onClick={() => setBulkModalOpen(false)}>
                 <X size={20} />
               </button>
@@ -835,7 +739,7 @@ export default function Invoices() {
                   <Info className="cell-icon-accent" size={24} />
                   <div>
                     <h4>Tính năng tạo đồng loạt</h4>
-                    <p>Hệ thống tự động rà soát tất cả các phòng có hợp đồng đang hoạt động chưa xuất hóa đơn trong tháng {thang}. Bắt buộc phòng đó phải được Ghi chỉ số điện trước.</p>
+                    <p>Hệ thống tự động rà soát tất cả các phòng có hợp đồng đang hoạt động chưa xuất hóa đơn trong tháng {formatMonth(thang)}. Bắt buộc phòng đó phải được Ghi chỉ số điện trước.</p>
                   </div>
                 </div>
 
@@ -910,10 +814,11 @@ export default function Invoices() {
 
                 <div className="form-group">
                   <label className="form-label">Số tiền thực tế thanh toán (VND) *</label>
-                  <input 
-                    type="number" 
+                  <input
+                    type="number"
                     className="form-control"
                     required
+                    min="1" max={payTarget.totalAmount}
                     value={payForm.amount}
                     onChange={(e) => setPayForm({...payForm, amount: e.target.value})}
                     onWheel={(e) => e.target.blur()}
@@ -925,7 +830,7 @@ export default function Invoices() {
 
                     return (
                       <div className="payment-collection-preview">
-                        <strong>Đã thu {dinhDangTien(summary.paid)} / {dinhDangTien(summary.total)}</strong>
+                        <strong>Dự kiến thu {dinhDangTien(summary.paid)} / {dinhDangTien(summary.total)}</strong>
                         {summary.remaining > 0 ? (
                           <span>Thiếu {dinhDangTien(summary.remaining)} được cộng dồn vào tháng {getNextBillingMonth(payTarget.billingMonth)}.</span>
                         ) : (
@@ -1100,13 +1005,11 @@ export default function Invoices() {
                 <div className="detail-section">
                   <h4 style={{ fontSize: '1rem', fontWeight: 'bold', marginBottom: '10px' }}>Thông tin chung</h4>
                   <div className="detail-grid">
-                    <div className="detail-item"><strong>Kỳ hóa đơn:</strong> <span>{detailTarget.billingMonth || 'N/A'}</span></div>
+                    <div className="detail-item"><strong>Kỳ hóa đơn:</strong> <span>{detailTarget.billingMonth?.slice(0, 7).split('-').reverse().join('/') || '—'}</span></div>
                     <div className="detail-item"><strong>Mã thanh toán:</strong> <span className="payment-code-lbl" style={{ padding: '2px 6px', fontSize: '0.78rem' }}>{detailTarget.paymentCode || 'N/A'}</span></div>
                     <div className="detail-item" style={{ marginTop: '5px' }}>
                       <strong>Trạng thái: </strong>
-                      <span className={`status-badge ${layBadgeClass(detailTarget.status)}`}>
-                        {layTenTrangThai(detailTarget.status)}
-                      </span>
+                      <InvoicePaymentStatus invoice={detailTarget} />
                     </div>
                     {detailTarget.invoiceType === 'final' && (
                       <div className="detail-item" style={{ marginTop: '5px' }}>
@@ -1135,7 +1038,7 @@ export default function Invoices() {
                       <tr>
                         <td>
                           Tiền điện sử dụng
-                          {detailTarget.consumedUnits !== null && (
+                          {detailTarget.consumedUnits != null && (
                             <span className="subtext-detail"> ({detailTarget.consumedUnits} kWh: {detailTarget.previousReading} → {detailTarget.currentReading})</span>
                           )}
                         </td>
@@ -1160,7 +1063,7 @@ export default function Invoices() {
                       )}
                       {detailTarget.depositDebtAmount > 0 && (
                         <tr>
-                          <td>Khấu trừ cọc thanh lý</td>
+                          <td>Tiền cọc còn thiếu</td>
                           <td style={{ textAlign: 'right' }}>+{dinhDangTien(detailTarget.depositDebtAmount)}</td>
                         </tr>
                       )}
@@ -1177,7 +1080,7 @@ export default function Invoices() {
                         </tr>
                       )}
                       <tr className="detail-total-row">
-                        <td><strong>TỔNG TIỀN CẦN THANH TOÁN</strong></td>
+                        <td><strong>Tổng hóa đơn</strong></td>
                         <td style={{ textAlign: 'right' }}><strong>{dinhDangTien(detailTarget.totalAmount)}</strong></td>
                       </tr>
                     </tbody>

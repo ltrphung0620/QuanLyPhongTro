@@ -176,7 +176,7 @@
   overflow-x: hidden;
 }
 
-.contracts-table {
+.custom-table.contracts-table {
   min-width: 0;
   table-layout: fixed;
 }
@@ -229,9 +229,7 @@
 }
 
 .contract-tenant-cell span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .contract-occupants {
@@ -257,6 +255,7 @@
 
 .contract-date-cell {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   font-size: 0.8rem;
@@ -283,7 +282,7 @@
 .contract-deposit-cell strong {
   color: var(--text-primary);
   font-size: 0.88rem;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .contract-cost-cell strong small {
@@ -669,4 +668,9 @@
   .contract-action-button--delete {
     grid-column: 1 / -1;
   }
+}
+
+@media (max-width: 420px) {
+  .contracts-filter-tab { padding: 8px 5px; gap: 4px; white-space: normal; min-width: 0; }
+  .contracts-filter-tab span { white-space: normal; }
 }

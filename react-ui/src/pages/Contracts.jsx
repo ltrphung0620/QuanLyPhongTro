@@ -1,3 +1,4 @@
+import { DateInput } from '../components/CalendarInput'
 import { useState, useEffect } from 'react'
 import { 
   FileText, 
@@ -426,7 +427,7 @@ export default function Contracts() {
 
   const layTrangThaiHopDong = (status) => {
     switch ((status || '').toLowerCase()) {
-      case 'active': return 'Còn hạn'
+      case 'active': return 'Đang thuê'
       case 'ended': return 'Đã thanh lý'
       case 'cancelled': return 'Đã hủy bỏ'
       default: return status || ''
@@ -723,25 +724,22 @@ export default function Contracts() {
                 <div className="form-row">
                   <div className="form-group">
                     <label className="form-label" htmlFor="create-start">Ngày bắt đầu thuê *</label>
-                    <input 
-                      type="date" 
+                    <DateInput
                       id="create-start" 
                       className="form-control"
                       required
                       value={createForm.startDate}
-                      onChange={(e) => setCreateForm({...createForm, startDate: e.target.value})}
+                      onChange={startDate => setCreateForm({ ...createForm, startDate })}
                     />
                   </div>
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="create-expected">Hạn trả phòng dự kiến</label>
-                    <input 
-                      type="date" 
+                    <DateInput
                       id="create-expected" 
                       className="form-control"
-                      placeholder="Không bắt buộc"
                       value={createForm.expectedEndDate}
-                      onChange={(e) => setCreateForm({...createForm, expectedEndDate: e.target.value})}
+                      onChange={expectedEndDate => setCreateForm({ ...createForm, expectedEndDate })}
                     />
                   </div>
                 </div>
@@ -760,7 +758,7 @@ export default function Contracts() {
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label" htmlFor="create-deposit">Tiền đặt cọc cọc giữ chỗ (VND)</label>
+                    <label className="form-label" htmlFor="create-deposit">Tiền đặt cọc (VND)</label>
                     <input 
                       type="number" 
                       id="create-deposit" 
@@ -969,14 +967,13 @@ export default function Contracts() {
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label" htmlFor="chk-end-date">Ngày trả phòng thực tế (Actual End Date) *</label>
-                    <input 
-                      type="date" 
+                    <label className="form-label" htmlFor="chk-end-date">Ngày trả phòng thực tế *</label>
+                    <DateInput
                       id="chk-end-date" 
                       className="form-control"
                       required
                       value={checkoutForm.actualEndDate}
-                      onChange={(e) => setCheckoutForm({...checkoutForm, actualEndDate: e.target.value})}
+                      onChange={actualEndDate => setCheckoutForm({ ...checkoutForm, actualEndDate })}
                     />
                   </div>
 
@@ -1186,24 +1183,22 @@ export default function Contracts() {
                 <div className="form-row">
                   <div className="form-group">
                     <label className="form-label" htmlFor="edit-start-date">Ngày bắt đầu *</label>
-                    <input 
-                      type="date" 
+                    <DateInput
                       id="edit-start-date" 
                       className="form-control"
                       required
                       value={editForm.startDate}
-                      onChange={(e) => setEditForm({...editForm, startDate: e.target.value})}
+                      onChange={startDate => setEditForm({ ...editForm, startDate })}
                     />
                   </div>
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="edit-end-date">Ngày kết thúc dự kiến</label>
-                    <input 
-                      type="date" 
+                    <DateInput
                       id="edit-end-date" 
                       className="form-control"
                       value={editForm.expectedEndDate}
-                      onChange={(e) => setEditForm({...editForm, expectedEndDate: e.target.value})}
+                      onChange={expectedEndDate => setEditForm({ ...editForm, expectedEndDate })}
                     />
                   </div>
                 </div>
