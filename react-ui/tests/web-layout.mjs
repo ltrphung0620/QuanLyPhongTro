@@ -49,7 +49,12 @@ const fixtures = {
   'pricing-settings':{waterFeePerPerson:50000,electricityUnitPrice:3500,trashFee:30000,customServices:[{name:'Giữ xe',amount:120000,chargeUnit:'month'}]},
   MeterReadings:invoices.map(i=>({...i,meterReadingId:i.invoiceId,unitPrice:3500,amount:i.electricityFee,createdAt:'2026-12-28'})),
   'MeterReadings/missing':[], 'tenant/invoices':[invoices[3]],
-  Transactions:[], 'Payments/transactions':[{paymentTransactionId:1,transferType:'out',transferAmount:50000,transactionDate:'2026-12-15',processStatus:'ignored'}],
+  Transactions:[{transactionId:1,transactionDirection:'income',category:'operating',itemName:'Thu thêm',amount:20000,relatedRoomCode:'DM101',transactionDate:'2027-03-10'}],
+  'Transactions/fixed-expenses':[{fixedExpenseId:7,name:'Internet',startsOn:'2020-01-01'}],
+  'Payments/transactions':[
+    {paymentTransactionId:1,transferType:'out',transferAmount:50000,transactionDate:'2026-12-15',processStatus:'ignored'},
+    {paymentTransactionId:2,transferType:'in',transferAmount:2553000,transactionDate:'2026-12-15',content:'DM101',processStatus:'pending'}
+  ],
   'support/conversation':{supportConversationId:1,messages:[]}, 'support/conversations/1/messages':{items:[],hasMore:false},
   'super-admin/organizations':[org], 'super-admin/admins':[{...user,id:2}],
 }
@@ -149,6 +154,7 @@ try {
     await calendar.waitFor({state:'hidden'})
   }
   await visit('/invoices?month=2026-12','invoices','.invoice-payment-status')
+  assert.equal(await page.locator('.invoice-list > .invoice-table-scroll + .invoice-list-total').count(),1)
   assert.equal(await page.locator('html').getAttribute('lang'),'vi')
   await page.setViewportSize({width:320,height:640})
   await openCalendar(page.getByLabel('Kỳ hóa đơn'))
@@ -264,7 +270,8 @@ try {
   await page.getByRole('button',{name:'Đã ghi (8)'}).click()
   await check('meter-table','.meter-image-cell')
   await visit('/payments','payments','.responsive-table tbody tr')
-  await openCalendar(page.getByLabel('Kỳ thu chi'))
+  const monthInput=page.getByLabel('Tháng ghi sổ')
+  await openCalendar(monthInput)
   await closeCalendar()
   await page.getByRole('button',{name:'Ghi chép thu chi'}).click()
   await openCalendar(page.locator('#tx-date'),'day')
@@ -278,10 +285,68 @@ try {
   await calendarButton('Ngày 16 tháng 3 năm 2027').click()
   const saved=page.waitForRequest(req=>req.url().endsWith('/api/Transactions') && req.method()==='POST')
   await page.getByRole('button',{name:'Lưu giao dịch'}).click()
-  assert.equal((await saved).postDataJSON().transactionDate,'2027-03-16')
-  await page.getByRole('button',{name:/Ngân Hàng Sepay/}).click()
+  const monthly=(await saved).postDataJSON()
+  assert.equal(monthly.transactionDate,'2027-03-16')
+  assert.equal(monthly.createFixedExpense,false)
+  await page.locator('.ledger-modal').waitFor({state:'hidden'})
+  assert.equal(await monthInput.inputValue(),'Tháng 03/2027')
+  const fixedRow=page.locator('tbody tr').filter({hasText:'Internet'})
+  await fixedRow.waitFor()
+  assert.match(await money(fixedRow),/Chưa ghi/)
+  const saveTransaction=()=>page.waitForRequest(req=>req.url().endsWith('/api/Transactions') && req.method()==='POST')
+  await page.getByRole('button',{name:'Ghi chép thu chi'}).click()
+  await page.locator('#tx-name').fill('Bản nháp tháng')
+  await page.getByRole('tab',{name:'Cố định',exact:true}).click()
+  await check('fixed-expense','.ledger-modal',[320,390,768,1280])
+  const date=page.locator('#tx-date')
+  await openCalendar(date,'day')
+  for(const button of ['Tháng trước','Tháng sau']) assert.ok(await calendarButton(button).isDisabled())
+  await calendarButton('Tháng 03 năm 2027').click()
+  assert.equal(await calendar.locator('.calendar-months button:enabled').count(),1)
+  await calendarButton('Tháng 3 năm 2027').click()
+  await calendarButton('Ngày 31 tháng 3 năm 2027').click()
+  for(const text of ['28/02/2027','01/04/2027']){
+    await date.fill(text)
+    assert.equal(await date.evaluate(el=>el.validity.valid),false)
+  }
+  await date.fill('31/03/2027')
+  assert.equal(await date.evaluate(el=>el.validity.valid),true)
+  await page.locator('#tx-name').fill('Bảo trì')
+  await page.locator('#tx-amount').fill('50000')
+  await page.getByRole('tab',{name:'Phát sinh theo tháng'}).click()
+  assert.equal(await page.locator('#tx-name').inputValue(),'Bản nháp tháng')
+  await page.getByRole('tab',{name:'Cố định',exact:true}).click()
+  const created=saveTransaction()
+  await page.getByRole('button',{name:'Thêm chi phí cố định'}).click()
+  const fixed=(await created).postDataJSON()
+  assert.equal(fixed.createFixedExpense,true)
+  assert.equal(fixed.transactionDate,'2027-03-31')
+  assert.equal(fixed.itemName,'Bảo trì')
+  await fixedRow.getByTitle('Ghi chi phí tháng này').click()
+  await page.locator('#tx-amount').fill('120000')
+  const record=saveTransaction()
+  await page.getByRole('button',{name:'Lưu giao dịch'}).click()
+  assert.equal((await record).postDataJSON().fixedExpenseId,7)
+  await fixedRow.getByTitle('Ghi chi phí tháng này').click()
+  await page.locator('#tx-name').fill('Mạng Internet')
+  const rename=page.waitForRequest(req=>req.url().endsWith('/Transactions/fixed-expenses/7') && req.method()==='PUT')
+  await page.getByRole('button',{name:'Lưu tên'}).click()
+  assert.equal((await rename).postDataJSON().name,'Mạng Internet')
+  await page.getByRole('button',{name:'Ngừng theo dõi'}).click()
+  const archive=page.waitForRequest(req=>req.url().endsWith('/Transactions/fixed-expenses/7') && req.method()==='DELETE')
+  await page.getByRole('button',{name:'Xác nhận',exact:true}).click()
+  await archive
+  await page.getByRole('button',{name:/Ngân Hàng SePay/}).click()
   await check('bank','.reconcile-status-badge')
   assert.match(await money(page.locator('.responsive-table')),/−50.000 ₫/)
+  assert.ok(await page.getByTitle('Đối soát thủ công').first().isDisabled())
+  await page.getByTitle('Đối soát thủ công').last().click()
+  await page.locator('#rec-inv').selectOption('1')
+  const reconcile=page.waitForRequest('**/Payments/transactions/2/reconcile')
+  await page.getByRole('button',{name:'Xác nhận khớp hóa đơn'}).click()
+  assert.equal((await reconcile).postDataJSON().invoiceId,1)
+  await page.getByRole('button',{name:/Sổ Quỹ Thu Chi/}).click()
+  assert.equal(await monthInput.inputValue(),'Tháng 03/2027')
   await visit('/pricing-settings','pricing','.custom-service-row')
   await visit('/support','support','.support-page')
   await visit('/change-password','password','.main-content form')

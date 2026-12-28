@@ -17,7 +17,7 @@ namespace NhaTro.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.17")
+                .HasAnnotation("ProductVersion", "9.0.23")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -438,6 +438,42 @@ namespace NhaTro.Migrations
                     b.HasIndex("OrganizationId");
 
                     b.ToTable("email_notifications", (string)null);
+                });
+
+            modelBuilder.Entity("NhaTro.Models.FixedExpense", b =>
+                {
+                    b.Property<int>("FixedExpenseId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("fixed_expense_id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("FixedExpenseId"));
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_archived");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("name")
+                        .UseCollation("Latin1_General_100_CI_AS");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("starts_on");
+
+                    b.HasKey("FixedExpenseId");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .IsUnique()
+                        .HasFilter("[is_archived] = 0");
+
+                    b.ToTable("fixed_expenses", (string)null);
                 });
 
             modelBuilder.Entity("NhaTro.Models.Invoice", b =>
@@ -1162,6 +1198,10 @@ namespace NhaTro.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("description");
 
+                    b.Property<int?>("FixedExpenseId")
+                        .HasColumnType("int")
+                        .HasColumnName("fixed_expense_id");
+
                     b.Property<string>("ItemName")
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)")
@@ -1192,11 +1232,11 @@ namespace NhaTro.Migrations
 
                     b.HasIndex("AppUserId");
 
-                    b.HasIndex("OrganizationId");
-
                     b.HasIndex("RelatedInvoiceId");
 
                     b.HasIndex("RelatedRoomId");
+
+                    b.HasIndex("OrganizationId", "FixedExpenseId");
 
                     b.ToTable("transactions", null, t =>
                         {
@@ -1341,6 +1381,15 @@ namespace NhaTro.Migrations
                     b.Navigation("AppUser");
 
                     b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("NhaTro.Models.FixedExpense", b =>
+                {
+                    b.HasOne("NhaTro.Models.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NhaTro.Models.Invoice", b =>
@@ -1582,7 +1631,15 @@ namespace NhaTro.Migrations
                         .HasForeignKey("RelatedRoomId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("NhaTro.Models.FixedExpense", "FixedExpense")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "FixedExpenseId")
+                        .HasPrincipalKey("OrganizationId", "FixedExpenseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("AppUser");
+
+                    b.Navigation("FixedExpense");
 
                     b.Navigation("Organization");
 

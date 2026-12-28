@@ -186,6 +186,10 @@
   container: invoices / inline-size;
 }
 
+.invoice-table-scroll {
+  overflow-x: auto;
+}
+
 .invoice-list .invoices-page-table {
   min-width: 0;
   table-layout: fixed;

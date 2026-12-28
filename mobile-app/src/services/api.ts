@@ -12,6 +12,7 @@ import {
   SupportMessage,
   SupportMessagePage,
   Tenant,
+  FixedExpense,
   Transaction,
   TransactionInput,
   UpdateInvoice,
@@ -149,6 +150,9 @@ export const api = {
   },
   transactions(month: string) {
     return apiRequest<Transaction[]>("/Transactions", { query: { month } });
+  },
+  fixedExpenses() {
+    return apiRequest<FixedExpense[]>("/Transactions/fixed-expenses");
   },
   createTransaction(dto: TransactionInput) {
     return apiRequest<Transaction>("/Transactions", { method: "POST", body: JSON.stringify(dto) });

@@ -87,6 +87,25 @@ namespace NhaTro.Repositories
             await _context.Transactions.AddAsync(transaction);
         }
 
+        public Task<List<FixedExpense>> GetFixedExpensesAsync()
+        {
+            return _context.FixedExpenses
+                .Where(x => !x.IsArchived)
+                .OrderBy(x => x.FixedExpenseId)
+                .ToListAsync();
+        }
+
+        public Task<FixedExpense?> GetFixedExpenseAsync(int fixedExpenseId)
+        {
+            return _context.FixedExpenses.SingleOrDefaultAsync(x => x.FixedExpenseId == fixedExpenseId && !x.IsArchived);
+        }
+
+        public Task<bool> FixedExpenseNameExistsAsync(string name, int? excludeId = null)
+        {
+            return _context.FixedExpenses.AnyAsync(x =>
+                !x.IsArchived && x.Name == name && x.FixedExpenseId != excludeId);
+        }
+
         public void Update(Transaction transaction)
         {
             _context.Transactions.Update(transaction);

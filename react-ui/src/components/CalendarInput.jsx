@@ -16,12 +16,17 @@ function parseInput(text, monthOnly) {
   return `${year}-${pad(month)}` + (monthOnly ? '' : `-${pad(day)}`)
 }
 
-function CalendarPanel({ id, field, focusGrid, monthOnly, value, min, clearable, onSelect, onClose }) {
+function inRange(item, min, max) {
+  // A month stays selectable if any date within it is allowed.
+  return (!min || item >= min.slice(0, item.length)) && (!max || item <= max.slice(0, item.length))
+}
+
+function CalendarPanel({ id, field, focusGrid, monthOnly, value, min, max, clearable, onSelect, onClose }) {
   const panel = useRef(null)
   const now = new Date()
   const today = getMonthValue(now) + (monthOnly ? '' : `-${pad(now.getDate())}`)
   const initial = value || today
-  const [cursor, setCursor] = useState(min && initial < min ? min : initial)
+  const [cursor, setCursor] = useState(min && initial < min ? min : max && initial > max ? max : initial)
   const [months, setMonths] = useState(monthOnly)
   const [year, month] = cursor.split('-').map(Number)
   const period = cursor.slice(0, 7)
@@ -33,7 +38,7 @@ function CalendarPanel({ id, field, focusGrid, monthOnly, value, min, clearable,
   const options = Array.from({ length: count }, (_, i) => `${months ? year : period}-${pad(i + 1)}`)
   const selected = months ? value.slice(0, 7) : value
   const current = months ? today.slice(0, 7) : today
-  const enabled = item => !min || item >= min
+  const enabled = item => inRange(item, min, max)
   const active = [selected, current].find(item => options.includes(item) && enabled(item)) || options.find(enabled)
 
   useLayoutEffect(() => {
@@ -95,7 +100,8 @@ function CalendarPanel({ id, field, focusGrid, monthOnly, value, min, clearable,
           )}
         </div>
         <button type="button" aria-label={months ? 'Năm sau' : 'Tháng sau'}
-          disabled={next.length !== 7} onClick={() => setCursor(next)}><ChevronRight size={18} /></button>
+          disabled={next.length !== 7 || !enabled(months ? `${year + 1}-01` : next)}
+          onClick={() => setCursor(next)}><ChevronRight size={18} /></button>
       </div>
       {!months && <div className="calendar-week">{weekdays.map(day => <span key={day}>{day}</span>)}</div>}
       <div className={months ? 'calendar-months' : 'calendar-days'}>
@@ -122,7 +128,7 @@ function CalendarPanel({ id, field, focusGrid, monthOnly, value, min, clearable,
   )
 }
 
-function CalendarInput({ monthOnly = false, value, onChange, min, required, className, ...props }) {
+function CalendarInput({ monthOnly = false, value, onChange, min, max, required, className, ...props }) {
   const id = useId()
   const field = useRef(null)
   const input = useRef(null)
@@ -149,8 +155,9 @@ function CalendarInput({ monthOnly = false, value, onChange, min, required, clas
     const parsed = parseInput(text, monthOnly)
     setFocusTarget(null)
     setDraft(text)
-    const valid = parsed && (!min || parsed >= min)
+    const valid = parsed && inRange(parsed, min, max)
     event.target.setCustomValidity(valid || (!text && !required) ? '' :
+      parsed && min && max ? `Vui lòng chọn ngày trong tháng ${formatMonth(min)}.` :
       monthOnly ? 'Vui lòng nhập tháng hợp lệ.' : 'Vui lòng nhập ngày hợp lệ theo dạng ngày/tháng/năm.')
     if (valid) onChange(parsed)
     else if (!text && !monthOnly && !required) onChange('')
@@ -192,7 +199,7 @@ function CalendarInput({ monthOnly = false, value, onChange, min, required, clas
         aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setFocusTarget('grid')}>
         <CalendarDays size={17} />
       </button>
-      {open && <CalendarPanel id={id} field={field} focusGrid={focusTarget === 'grid'} monthOnly={monthOnly} min={min} value={value}
+      {open && <CalendarPanel id={id} field={field} focusGrid={focusTarget === 'grid'} monthOnly={monthOnly} min={min} max={max} value={value}
         clearable={!monthOnly && !required} onSelect={select} onClose={close} />}
     </div>
   )

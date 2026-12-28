@@ -35,6 +35,43 @@ namespace NhaTro.Controllers
             }
         }
 
+        [HttpGet("fixed-expenses")]
+        public async Task<IActionResult> GetFixedExpenses()
+        {
+            return Ok(await _transactionService.GetFixedExpensesAsync());
+        }
+
+        [HttpPut("fixed-expenses/{id:int}")]
+        public async Task<IActionResult> RenameFixedExpense(int id, RenameFixedExpenseDto dto)
+        {
+            try
+            {
+                if (!await _transactionService.RenameFixedExpenseAsync(id, dto.Name))
+                {
+                    return NotFound(new { message = "Không tìm thấy khoản chi cố định." });
+                }
+
+                await _realtimeService.PublishAsync("fixed-expense.updated", "transactions");
+                return NoContent();
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        [HttpDelete("fixed-expenses/{id:int}")]
+        public async Task<IActionResult> ArchiveFixedExpense(int id)
+        {
+            if (!await _transactionService.ArchiveFixedExpenseAsync(id))
+            {
+                return NotFound(new { message = "Không tìm thấy khoản chi cố định." });
+            }
+
+            await _realtimeService.PublishAsync("fixed-expense.archived", "transactions");
+            return NoContent();
+        }
+
         [HttpGet("{id:int}")]
         public async Task<IActionResult> GetById(int id)
         {

@@ -85,31 +85,6 @@
   margin-top: 3px;
 }
 
-/* Category badge */
-.cat-badge {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-
-.cat-badge.operating {
-  background: rgba(145, 118, 110, 0.1);
-  color: var(--text-primary);
-}
-
-.cat-badge.other {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-}
-
-.font-bold {
-  font-weight: 750 !important;
-}
-
 .desc-cell-txt {
   font-size: 0.88rem;
   color: var(--text-secondary);
@@ -118,6 +93,52 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.payments-toolbar h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.ledger-modal {
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ledger-modal > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ledger-modal .modal-header,
+.ledger-modal .modal-footer {
+  flex-shrink: 0;
+}
+
+.ledger-tabs {
+  margin: 0 0 20px;
+  max-width: 100%;
+}
+
+.ledger-tabs .filter-tab {
+  justify-content: center;
+  text-align: center;
+}
+
+.ledger-name-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ledger-name-field .form-control {
+  flex: 1 1 12rem;
+}
+
+.ledger-archive {
+  color: var(--danger);
 }
 
 /* Bank custom columns */

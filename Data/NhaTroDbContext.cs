@@ -22,6 +22,7 @@ namespace NhaTro.Data
         public DbSet<Invoice> Invoices { get; set; }
         public DbSet<DepositSettlement> DepositSettlements { get; set; }
         public DbSet<Transaction> Transactions { get; set; }
+        public DbSet<FixedExpense> FixedExpenses { get; set; }
         public DbSet<PaymentTransaction> PaymentTransactions { get; set; }
         public DbSet<EmailNotification> EmailNotifications { get; set; }
         public DbSet<SystemSetting> SystemSettings { get; set; }
@@ -127,6 +128,7 @@ namespace NhaTro.Data
             ConfigureInvoice(modelBuilder);
             ConfigureDepositSettlement(modelBuilder);
             ConfigureTransaction(modelBuilder);
+            ConfigureFixedExpense(modelBuilder);
             ConfigurePaymentTransaction(modelBuilder);
             ConfigureEmailNotification(modelBuilder);
             ConfigureSystemSetting(modelBuilder);
@@ -688,6 +690,8 @@ namespace NhaTro.Data
                 entity.Property(e => e.RelatedInvoiceId)
                     .HasColumnName("related_invoice_id");
 
+                entity.Property(e => e.FixedExpenseId).HasColumnName("fixed_expense_id");
+
                 entity.Property(e => e.CreatedAt)
                     .HasColumnName("created_at");
 
@@ -701,6 +705,11 @@ namespace NhaTro.Data
                     .WithMany(i => i.Transactions)
                     .HasForeignKey(e => e.RelatedInvoiceId)
                     .OnDelete(DeleteBehavior.SetNull);
+                entity.HasOne(e => e.FixedExpense)
+                    .WithMany()
+                    .HasForeignKey(e => new { e.OrganizationId, e.FixedExpenseId })
+                    .HasPrincipalKey(e => new { e.OrganizationId, e.FixedExpenseId })
+                    .OnDelete(DeleteBehavior.Restrict);
 
                 entity.HasOne(e => e.AppUser)
                     .WithMany(u => u.Transactions)
@@ -720,6 +729,26 @@ namespace NhaTro.Data
                 });
 
                 entity.HasQueryFilter(e => _currentUserService.Role == "SuperAdmin" || e.OrganizationId == _currentUserService.OrganizationId);
+            });
+        }
+
+        private void ConfigureFixedExpense(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<FixedExpense>(entity =>
+            {
+                entity.ToTable("fixed_expenses");
+                entity.Property(e => e.FixedExpenseId).HasColumnName("fixed_expense_id");
+                entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(255)
+                    .UseCollation("Latin1_General_100_CI_AS").IsRequired();
+                entity.Property(e => e.StartsOn).HasColumnName("starts_on");
+                entity.Property(e => e.IsArchived).HasColumnName("is_archived");
+                entity.HasIndex(e => new { e.OrganizationId, e.Name })
+                    .IsUnique().HasFilter("[is_archived] = 0");
+                entity.HasOne<Organization>()
+                    .WithMany()
+                    .HasForeignKey(e => e.OrganizationId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasQueryFilter(e => e.OrganizationId == _currentUserService.OrganizationId);
             });
         }
 

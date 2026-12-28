@@ -1,8 +1,12 @@
-.support-page {
+.app-container:has(.support-page) {
+  height: 100dvh;
+  overflow: clip;
+}
+
+.page-body.support-page {
   max-width: none;
-  height: calc(100vh - 80px);
+  min-height: 0;
   padding: 24px;
-  overflow: hidden;
 }
 
 .support-shell {
@@ -10,6 +14,7 @@
   height: 100%;
   display: grid;
   grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-xl);
@@ -100,6 +105,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 0 9px 12px;
 }
 
@@ -238,6 +244,7 @@
 
 .support-chat-header {
   min-height: 74px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -295,6 +302,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 22px clamp(18px, 4vw, 56px);
   background:
     radial-gradient(circle at 12% 10%, var(--accent-glow), transparent 24%),
@@ -482,6 +490,7 @@
 
 .support-composer {
   position: relative;
+  flex-shrink: 0;
   padding: 13px 20px 10px;
   border-top: 1px solid var(--border-color);
   background: var(--bg-card);
@@ -505,6 +514,7 @@
 
 .support-composer textarea {
   flex: 1;
+  min-width: 0;
   max-height: 110px;
   min-height: 36px;
   resize: none;
@@ -624,9 +634,9 @@
 }
 
 @media (max-width: 780px) {
-  .support-page {
-    height: calc(100vh - 64px);
-    padding: 12px;
+  .page-body.support-page {
+    padding: 12px max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
   }
 
   .support-shell.super-admin-view {
@@ -672,8 +682,8 @@
 }
 
 @media (max-width: 480px) {
-  .support-page {
-    padding: 0;
+  .page-body.support-page {
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) !important;
   }
 
   .support-shell {

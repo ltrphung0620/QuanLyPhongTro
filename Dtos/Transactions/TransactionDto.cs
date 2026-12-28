@@ -12,6 +12,7 @@ namespace NhaTro.Dtos.Transactions
         public int? RelatedRoomId { get; set; }
         public string? RelatedRoomCode { get; set; }
         public int? RelatedInvoiceId { get; set; }
+        public int? FixedExpenseId { get; set; }
         public DateTime CreatedAt { get; set; }
     }
 }
